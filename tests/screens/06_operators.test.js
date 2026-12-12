@@ -58,10 +58,15 @@ describe('Screen 6: Pump Operators (/operators)', () => {
     assert.equal(res.data.phone, '9123456780');
   });
 
-  test('DELETE /api/operators/:id soft-deactivates operator (active: false)', async () => {
+  test('DELETE /api/operators/:id soft-deletes operator and excludes it from GET /api/operators', async () => {
     assert.ok(operatorId);
     const res = await apiDelete(`/api/operators/${operatorId}`, adminCookie);
     assert.equal(res.status, 200);
     assert.equal(res.data.active, false);
+    assert.equal(res.data.deleted, true);
+
+    const listRes = await apiGet('/api/operators', adminCookie);
+    assert.equal(listRes.status, 200);
+    assert.equal(listRes.data.some((op) => op._id === operatorId), false);
   });
 });

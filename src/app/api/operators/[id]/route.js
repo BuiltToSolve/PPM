@@ -20,7 +20,7 @@ export async function PUT(request, { params }) {
     if (active !== undefined) updateData.active = active;
 
     const result = await collection.findOneAndUpdate(
-      { _id: new ObjectId(id) },
+      { _id: new ObjectId(id), deleted: { $ne: true } },
       { $set: updateData },
       { returnDocument: 'after' }
     );
@@ -43,10 +43,10 @@ export async function DELETE(request, { params }) {
     const { id } = await params;
     const collection = await getCollection('operators');
 
-    // Soft delete - mark as inactive
+    // Soft delete - mark as deleted & inactive (preserves historical sales, debts, and reports)
     const result = await collection.findOneAndUpdate(
-      { _id: new ObjectId(id) },
-      { $set: { active: false, updatedAt: new Date() } },
+      { _id: new ObjectId(id), deleted: { $ne: true } },
+      { $set: { active: false, deleted: true, updatedAt: new Date() } },
       { returnDocument: 'after' }
     );
 

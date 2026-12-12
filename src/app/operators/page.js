@@ -10,6 +10,9 @@ export default function OperatorsPage() {
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [editingOp, setEditingOp] = useState(null);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [opToDelete, setOpToDelete] = useState(null);
+  const [deleting, setDeleting] = useState(false);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [toast, setToast] = useState('');
@@ -102,6 +105,29 @@ export default function OperatorsPage() {
     }
   }
 
+  function promptDelete(op) {
+    setOpToDelete(op);
+    setShowDeleteModal(true);
+  }
+
+  async function handleDelete() {
+    if (!opToDelete) return;
+    setDeleting(true);
+    try {
+      await apiFetch(`/api/operators/${opToDelete._id}`, {
+        method: 'DELETE',
+      });
+      setToast(`Operator "${opToDelete.name}" deleted`);
+      setShowDeleteModal(false);
+      setOpToDelete(null);
+      fetchOperators();
+    } catch (err) {
+      setToast(err.message || 'Error deleting operator');
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   if (loading) {
     return (
       <div className="page">
@@ -147,6 +173,15 @@ export default function OperatorsPage() {
                 >
                   {op.active ? '🚫' : '✅'}
                 </button>
+                {userRole === 'admin' && (
+                  <button
+                    className="btn-icon danger"
+                    onClick={() => promptDelete(op)}
+                    title="Delete"
+                  >
+                    🗑️
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -181,6 +216,43 @@ export default function OperatorsPage() {
             {editingOp ? 'Update' : 'Add Operator'}
           </button>
         </form>
+      </Modal>
+
+      <Modal
+        isOpen={showDeleteModal}
+        onClose={() => { if (!deleting) setShowDeleteModal(false); }}
+        title="Confirm Delete Operator"
+      >
+        <div style={{ padding: '8px 0' }}>
+          <p style={{ fontSize: 14, marginBottom: 12, lineHeight: 1.5 }}>
+            Are you sure you want to delete operator <strong>{opToDelete?.name}</strong>?
+          </p>
+          <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 20, lineHeight: 1.5 }}>
+            Deleting will remove this operator from the Operators list. All historical daily sales, debt records, and reports associated with this operator will remain safely preserved.
+          </p>
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => setShowDeleteModal(false)}
+              disabled={deleting}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn"
+              style={{
+                background: 'var(--danger)',
+                color: 'white',
+              }}
+              onClick={handleDelete}
+              disabled={deleting}
+            >
+              {deleting ? 'Deleting...' : 'Delete Operator'}
+            </button>
+          </div>
+        </div>
       </Modal>
 
       {toast && <Toast message={toast} onDone={() => setToast('')} />}

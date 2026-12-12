@@ -6,7 +6,7 @@ import { authenticateRequest } from '@/lib/serverAuth';
 export async function GET() {
   try {
     const collection = await getCollection('operators');
-    const operators = await collection.find({}).sort({ name: 1 }).toArray();
+    const operators = await collection.find({ deleted: { $ne: true } }).sort({ name: 1 }).toArray();
     return NextResponse.json(operators);
   } catch (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });

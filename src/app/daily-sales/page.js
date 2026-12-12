@@ -64,6 +64,7 @@ export default function DailySalesPage() {
   });
 
   const fetchAll = useCallback(async () => {
+    setLoading(true);
     try {
       const [salesData, opsData, ratesData, authData, invData, pumpsData, custData] = await Promise.all([
         apiFetch(`/api/daily-sales?date=${selectedDate}`),
@@ -98,6 +99,7 @@ export default function DailySalesPage() {
   useEffect(() => {
     let ignore = false;
     async function load() {
+      setLoading(true);
       try {
         const [salesData, opsData, ratesData, authData, invData, pumpsData, custData] = await Promise.all([
           apiFetch(`/api/daily-sales?date=${selectedDate}`),
@@ -549,14 +551,6 @@ export default function DailySalesPage() {
     }
   }
 
-  if (loading) {
-    return (
-      <div className="page">
-        <div className="loading">Loading sales...</div>
-      </div>
-    );
-  }
-
   return (
     <div className="page">
       <div className="page-header">
@@ -593,7 +587,7 @@ export default function DailySalesPage() {
       </div>
 
       {/* Day Summary */}
-      {sales.length > 0 && (
+      {!loading && sales.length > 0 && (
         <div className="stats-grid" style={{ marginBottom: 20 }}>
           <div className="stat-card accent full-width" style={{ textAlign: 'center' }}>
             <div className="stat-value">₹{dayTotal.toLocaleString('en-IN')}</div>
@@ -660,7 +654,9 @@ export default function DailySalesPage() {
       )}
 
       {/* Sales List */}
-      {sales.length === 0 ? (
+      {loading ? (
+        <div style={{ textAlign: 'center', padding: 30, color: 'var(--text-muted)' }}>Loading sales data...</div>
+      ) : sales.length === 0 ? (
         <div className="empty-state">
           <div className="empty-state-icon">⛽</div>
           <div className="empty-state-text">No sales recorded for this date</div>
