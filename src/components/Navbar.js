@@ -50,6 +50,7 @@ export default function Navbar() {
     { href: '/debts', label: 'All Debts', icon: '💳' },
     { href: '/daily-sales/report', label: 'Daily Report', icon: '📋' },
     { href: '/monthly-report', label: 'Custom Report', icon: '📅' },
+    { href: '/profit-loss', label: 'Profit & Loss', icon: '📈' },
     { href: '/inventory', label: 'Packaged Lubes', icon: '📦' },
     { href: '/inventory/report', label: 'Lubes Report', icon: '📑' },
   ];

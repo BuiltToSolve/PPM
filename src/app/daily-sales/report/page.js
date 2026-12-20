@@ -115,12 +115,16 @@ function ReportContent() {
 
       // Remove background and borders from some cards that might break pages
       element.style.background = 'white';
+      element.classList.add('pdf-export-mode');
 
-      await html2pdf().set(opt).from(element).save();
-      
-      // Restore styles
-      if (pdfHeader) pdfHeader.style.display = 'none';
-      buttons.forEach(btn => btn.style.display = '');
+      try {
+        await html2pdf().set(opt).from(element).save();
+      } finally {
+        element.classList.remove('pdf-export-mode');
+        element.style.background = '';
+        if (pdfHeader) pdfHeader.style.display = 'none';
+        buttons.forEach(btn => btn.style.display = '');
+      }
       
       setToast('PDF exported successfully');
     } catch (err) {

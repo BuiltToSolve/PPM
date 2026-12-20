@@ -5,7 +5,7 @@ import Modal from '@/components/Modal';
 import Toast from '@/components/Toast';
 import { apiFetch } from '@/lib/apiClient';
 import { downloadCSV } from '@/lib/exportCsv';
-import { UserCheck, Plus, Search, DollarSign, Trash2 } from 'lucide-react';
+import { UserCheck, Plus, Search, DollarSign, Trash2, History } from 'lucide-react';
 
 export default function CustomersPage() {
   const [customers, setCustomers] = useState([]);
@@ -14,8 +14,16 @@ export default function CustomersPage() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [showPayModal, setShowPayModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [showDebtsModal, setShowDebtsModal] = useState(false);
+  const [showPaymentsModal, setShowPaymentsModal] = useState(false);
   const [selectedCustomer, setSelectedCustomer] = useState(null);
   const [customerToDelete, setCustomerToDelete] = useState(null);
+  const [debtCustomer, setDebtCustomer] = useState(null);
+  const [pendingDebts, setPendingDebts] = useState([]);
+  const [loadingDebts, setLoadingDebts] = useState(false);
+  const [paymentsCustomer, setPaymentsCustomer] = useState(null);
+  const [paymentsList, setPaymentsList] = useState([]);
+  const [loadingPayments, setLoadingPayments] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [toast, setToast] = useState('');
   const [userRole, setUserRole] = useState('admin');
@@ -80,6 +88,59 @@ export default function CustomersPage() {
     setPaymentMode('Cash');
     setPaymentNotes('');
     setShowPayModal(true);
+  }
+
+  async function openCustomerPayments(cust) {
+    setPaymentsCustomer(cust);
+    setPaymentsList([]);
+    setLoadingPayments(true);
+    setShowPaymentsModal(true);
+    try {
+      const data = await apiFetch(`/api/customers/${cust._id}/payments`);
+      setPaymentsList(Array.isArray(data) ? data : []);
+    } catch (err) {
+      setToast(err.message || 'Error loading payment history');
+    } finally {
+      setLoadingPayments(false);
+    }
+  }
+
+  async function openCustomerDebts(cust) {
+    setDebtCustomer(cust);
+    setPendingDebts([]);
+    setLoadingDebts(true);
+    setShowDebtsModal(true);
+    try {
+      const sales = await apiFetch(
+        `/api/debts?status=unsettled&clientName=${encodeURIComponent(cust.name)}`
+      );
+      const targetName = cust.name.trim().toLowerCase();
+      const entries = [];
+      (Array.isArray(sales) ? sales : []).forEach((sale) => {
+        if (sale.debtSettled || !Array.isArray(sale.debtEntries)) return;
+        sale.debtEntries.forEach((entry, idx) => {
+          if (!entry.settled && entry.clientName?.trim().toLowerCase() === targetName) {
+            entries.push({
+              saleId: sale._id,
+              entryIndex: idx,
+              date: sale.date,
+              operatorName: sale.operatorName,
+              saleType: sale.saleType || 'fuel',
+              pumpNumber: sale.pumpNumber,
+              fuelSummary: sale.saleType === 'inventory'
+                ? (sale.items || []).map((i) => i.name).join(', ')
+                : (sale.fuels ? sale.fuels.map((f) => f.fuelType).join(', ') : (sale.fuelType || 'Fuel')),
+              amount: Number(entry.amount) || 0,
+            });
+          }
+        });
+      });
+      setPendingDebts(entries);
+    } catch (err) {
+      setToast(err.message || 'Error loading pending debts');
+    } finally {
+      setLoadingDebts(false);
+    }
   }
 
   async function handleAddCustomer(e) {
@@ -215,23 +276,24 @@ export default function CustomersPage() {
         </div>
       </div>
 
-      {/* Summary Stat Card */}
-      <div className="stat-card accent full-width" style={{ marginBottom: 16 }}>
-        <div className="stat-value">₹{totalOutstanding.toLocaleString('en-IN')}</div>
-        <div className="stat-label">Total Outstanding Customer Credit</div>
-      </div>
+      {/* Summary Stat Card & Search Filter */}
+      <div className="desktop-toolbar">
+        <div className="stat-card accent full-width" style={{ marginBottom: 16 }}>
+          <div className="stat-value">₹{totalOutstanding.toLocaleString('en-IN')}</div>
+          <div className="stat-label">Total Outstanding Customer Credit</div>
+        </div>
 
-      {/* Search Filter */}
-      <div className="form-group" style={{ marginBottom: 16 }}>
-        <div style={{ position: 'relative' }}>
-          <input
-            className="form-input"
-            style={{ paddingLeft: 34 }}
-            placeholder="Search by name, phone, or vehicle number..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          <Search size={16} style={{ position: 'absolute', left: 10, top: 11, color: 'var(--text-muted)' }} />
+        <div className="form-group" style={{ marginBottom: 16, display: 'flex', alignItems: 'center' }}>
+          <div style={{ position: 'relative', width: '100%' }}>
+            <input
+              className="form-input"
+              style={{ paddingLeft: 34 }}
+              placeholder="Search by name, phone, or vehicle number..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            <Search size={16} style={{ position: 'absolute', left: 10, top: 11, color: 'var(--text-muted)' }} />
+          </div>
         </div>
       </div>
 
@@ -242,11 +304,32 @@ export default function CustomersPage() {
           <div className="empty-state-text">No credit customers found.</div>
         </div>
       ) : (
-        filteredCustomers.map((cust) => (
+        <div className="desktop-grid-3">
+        {filteredCustomers.map((cust) => (
           <div key={cust._id} className="card" style={{ marginBottom: 10 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
               <div>
-                <div style={{ fontWeight: 700, fontSize: 16 }}>{cust.name}</div>
+                <button
+                  type="button"
+                  onClick={() => openCustomerDebts(cust)}
+                  title="Click to view pending debts"
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    padding: 0,
+                    fontWeight: 700,
+                    fontSize: 16,
+                    color: 'var(--accent)',
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                    fontFamily: 'inherit',
+                    textDecoration: 'underline',
+                    textDecorationColor: 'rgba(34, 139, 230, 0.35)',
+                    textUnderlineOffset: 3,
+                  }}
+                >
+                  {cust.name}
+                </button>
                 <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>
                   {cust.phone && `📞 ${cust.phone}`}
                   {cust.vehicleNumber && ` | 🚗 ${cust.vehicleNumber}`}
@@ -268,7 +351,15 @@ export default function CustomersPage() {
                 <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 6 }}>
                   {(cust.currentBalance || 0) > 0 ? 'Balance Due' : 'Cleared'}
                 </div>
-                <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', alignItems: 'center' }}>
+                <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <button
+                    className="btn btn-sm btn-outline"
+                    style={{ fontSize: 12, padding: '4px 10px' }}
+                    onClick={() => openCustomerPayments(cust)}
+                    title={`View payments received from ${cust.name}`}
+                  >
+                    <History size={14} /> Payments
+                  </button>
                   {userRole !== 'viewer' && (
                     <button
                       className="btn btn-sm btn-outline"
@@ -302,7 +393,8 @@ export default function CustomersPage() {
               </div>
             </div>
           </div>
-        ))
+        ))}
+        </div>
       )}
 
       {/* Add Customer Modal */}
@@ -401,6 +493,231 @@ export default function CustomersPage() {
             Confirm & Reduce Balance
           </button>
         </form>
+      </Modal>
+
+      {/* Customer Payments History Modal */}
+      <Modal
+        isOpen={showPaymentsModal}
+        onClose={() => setShowPaymentsModal(false)}
+        title={`Payments Received — ${paymentsCustomer?.name || ''}`}
+      >
+        <div>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 10,
+              padding: 12,
+              background: 'var(--bg-input)',
+              borderRadius: 8,
+              marginBottom: 14,
+            }}
+          >
+            <div>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Total Received</div>
+              <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--success)' }}>
+                ₹{paymentsList.reduce((sum, p) => sum + (Number(p.amount) || 0), 0).toLocaleString('en-IN')}
+                <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-muted)', marginLeft: 6 }}>
+                  ({paymentsList.length} {paymentsList.length === 1 ? 'payment' : 'payments'})
+                </span>
+              </div>
+            </div>
+            <div style={{ textAlign: 'right' }}>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Balance Due</div>
+              <div style={{ fontSize: 16, fontWeight: 700, color: (paymentsCustomer?.currentBalance || 0) > 0 ? 'var(--danger)' : 'var(--success)' }}>
+                ₹{(paymentsCustomer?.currentBalance || 0).toLocaleString('en-IN')}
+              </div>
+            </div>
+          </div>
+
+          {loadingPayments ? (
+            <div style={{ textAlign: 'center', padding: 24, color: 'var(--text-muted)', fontSize: 14 }}>
+              Loading payments...
+            </div>
+          ) : paymentsList.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: '20px 12px', color: 'var(--text-secondary)', fontSize: 13 }}>
+              No payments recorded yet for <strong>{paymentsCustomer?.name}</strong>.
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: '50vh', overflowY: 'auto', marginBottom: 16 }}>
+              {paymentsList.map((p) => (
+                <div
+                  key={p._id}
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 8,
+                    border: '1px solid rgba(64, 192, 87, 0.25)',
+                    background: 'rgba(64, 192, 87, 0.05)',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'flex-start',
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 600, fontSize: 13, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <span>
+                        {p.createdAt
+                          ? new Date(p.createdAt).toLocaleString('en-IN', {
+                              day: '2-digit',
+                              month: 'short',
+                              year: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })
+                          : p.date || '—'}
+                      </span>
+                      <span className="badge badge-active" style={{ fontSize: 10, padding: '1px 6px' }}>
+                        {p.paymentMode || 'Cash'}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 3, wordBreak: 'break-word' }}>
+                      {p.notes || 'Khata payment'}
+                      {p.recordedBy ? ` · By: ${p.recordedBy}` : ''}
+                    </div>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+                      Balance: ₹{(Number(p.previousBalance) || 0).toLocaleString('en-IN')} → ₹{(Number(p.newBalance) || 0).toLocaleString('en-IN')}
+                    </div>
+                  </div>
+                  <div style={{ fontWeight: 700, fontSize: 15, color: 'var(--success)', flexShrink: 0 }}>
+                    +₹{(Number(p.amount) || 0).toLocaleString('en-IN')}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 12 }}>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => setShowPaymentsModal(false)}
+            >
+              Close
+            </button>
+            {userRole !== 'viewer' && paymentsCustomer && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  const c = paymentsCustomer;
+                  setShowPaymentsModal(false);
+                  openPayment(c);
+                }}
+              >
+                <DollarSign size={14} /> Receive Payment
+              </button>
+            )}
+          </div>
+        </div>
+      </Modal>
+
+      {/* Customer Pending Debts Modal */}
+      <Modal
+        isOpen={showDebtsModal}
+        onClose={() => setShowDebtsModal(false)}
+        title={`Pending Debts — ${debtCustomer?.name || ''}`}
+      >
+        <div>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 10,
+              padding: 12,
+              background: 'var(--bg-input)',
+              borderRadius: 8,
+              marginBottom: 14,
+            }}
+          >
+            <div>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Pending Debt Slips</div>
+              <div style={{ fontSize: 18, fontWeight: 700, color: pendingDebts.length > 0 ? 'var(--danger)' : 'var(--success)' }}>
+                ₹{pendingDebts.reduce((sum, d) => sum + d.amount, 0).toLocaleString('en-IN')}
+                <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-muted)', marginLeft: 6 }}>
+                  ({pendingDebts.length} {pendingDebts.length === 1 ? 'entry' : 'entries'})
+                </span>
+              </div>
+            </div>
+            <div style={{ textAlign: 'right' }}>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Khata Balance</div>
+              <div style={{ fontSize: 16, fontWeight: 700, color: (debtCustomer?.currentBalance || 0) > 0 ? 'var(--danger)' : 'var(--success)' }}>
+                ₹{(debtCustomer?.currentBalance || 0).toLocaleString('en-IN')}
+              </div>
+            </div>
+          </div>
+
+          {loadingDebts ? (
+            <div style={{ textAlign: 'center', padding: 24, color: 'var(--text-muted)', fontSize: 14 }}>
+              Loading pending debts...
+            </div>
+          ) : pendingDebts.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: '20px 12px', color: 'var(--text-secondary)', fontSize: 13 }}>
+              No unsettled debt slips found for <strong>{debtCustomer?.name}</strong>.
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: '50vh', overflowY: 'auto', marginBottom: 16 }}>
+              {pendingDebts.map((item) => (
+                <div
+                  key={`${item.saleId}-${item.entryIndex}`}
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 8,
+                    border: '1px solid rgba(250, 82, 82, 0.25)',
+                    background: 'rgba(250, 82, 82, 0.04)',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 600, fontSize: 13, color: 'var(--text-primary)' }}>
+                      {new Date(item.date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
+                      {' · '}
+                      {item.saleType === 'inventory'
+                        ? '📦 Inventory'
+                        : item.pumpNumber === 5 ? 'CNG' : `Pump ${item.pumpNumber}`}
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
+                      {item.fuelSummary}{item.operatorName ? ` · Op: ${item.operatorName}` : ''}
+                    </div>
+                  </div>
+                  <div style={{ fontWeight: 700, fontSize: 15, color: 'var(--danger)', flexShrink: 0 }}>
+                    ₹{item.amount.toLocaleString('en-IN')}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 12 }}>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => setShowDebtsModal(false)}
+            >
+              Close
+            </button>
+            {userRole !== 'viewer' && debtCustomer && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  const c = debtCustomer;
+                  setShowDebtsModal(false);
+                  openPayment(c);
+                }}
+              >
+                <DollarSign size={14} /> Receive Payment
+              </button>
+            )}
+          </div>
+        </div>
       </Modal>
 
       {/* Delete Confirmation Modal */}

@@ -662,7 +662,8 @@ export default function DailySalesPage() {
           <div className="empty-state-text">No sales recorded for this date</div>
         </div>
       ) : (
-        sales.map((sale) => (
+        <div className="desktop-grid-2">
+        {sales.map((sale) => (
           <div key={sale._id} className="sale-card">
             <div className="sale-card-header">
               <div className="sale-card-title">
@@ -818,7 +819,8 @@ export default function DailySalesPage() {
               </div>
             </div>
           </div>
-        ))
+        ))}
+        </div>
       )}
 
       {/* Add/Edit Modal */}

@@ -5,16 +5,19 @@ import { authenticateRequest } from '@/lib/serverAuth';
 
 export async function PUT(request, { params }) {
   try {
-    const { errorResponse } = await authenticateRequest(request, ['admin', 'manager']);
+    const { user, errorResponse } = await authenticateRequest(request, ['admin', 'manager']);
     if (errorResponse) return errorResponse;
 
     const { id } = await params;
+    if (!ObjectId.isValid(id)) {
+      return NextResponse.json({ error: 'Invalid customer ID' }, { status: 400 });
+    }
     const body = await request.json();
     const collection = await getCollection('customers');
 
     // Case 1: Recording a payment received against customer's khata
     if (body.paymentAmount !== undefined) {
-      const payment = parseFloat(body.paymentAmount) || 0;
+      const payment = Math.round((parseFloat(body.paymentAmount) || 0) * 100) / 100;
       if (payment <= 0) {
         return NextResponse.json({ error: 'Payment amount must be greater than zero' }, { status: 400 });
       }
@@ -24,26 +27,44 @@ export async function PUT(request, { params }) {
         return NextResponse.json({ error: 'Customer not found' }, { status: 404 });
       }
 
-      const updatedBalance = Math.round(Math.max(0, (customer.currentBalance || 0) - payment) * 100) / 100;
+      const previousBalance = Math.round((Number(customer.currentBalance) || 0) * 100) / 100;
+      const updatedBalance = Math.round(Math.max(0, previousBalance - payment) * 100) / 100;
+      const now = new Date();
+      const paymentDate = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 
-      // Log transaction in customerPayments collection
-      const paymentsCollection = await getCollection('customerPayments');
-      await paymentsCollection.insertOne({
-        customerId: new ObjectId(id),
-        customerName: customer.name,
-        amount: payment,
-        previousBalance: customer.currentBalance || 0,
-        newBalance: updatedBalance,
-        paymentMode: body.paymentMode || 'Cash',
-        notes: body.notes || 'Khata payment',
-        createdAt: new Date(),
-      });
-
+      // Update customer balance first, then log transaction in customerPayments collection
       const updated = await collection.findOneAndUpdate(
         { _id: new ObjectId(id) },
-        { $set: { currentBalance: updatedBalance, updatedAt: new Date() } },
+        { $set: { currentBalance: updatedBalance, updatedAt: now } },
         { returnDocument: 'after' }
       );
+
+      if (!updated) {
+        return NextResponse.json({ error: 'Customer not found' }, { status: 404 });
+      }
+
+      const paymentsCollection = await getCollection('customerPayments');
+      try {
+        await paymentsCollection.insertOne({
+          customerId: new ObjectId(id),
+          customerName: customer.name,
+          amount: payment,
+          previousBalance,
+          newBalance: updatedBalance,
+          paymentMode: typeof body.paymentMode === 'string' && body.paymentMode.trim() ? body.paymentMode.trim() : 'Cash',
+          notes: typeof body.notes === 'string' && body.notes.trim() ? body.notes.trim() : 'Khata payment',
+          date: paymentDate,
+          recordedBy: user?.username || '',
+          createdAt: now,
+        });
+      } catch (insertErr) {
+        // Roll back customer balance if payment ledger insert fails
+        await collection.updateOne(
+          { _id: new ObjectId(id) },
+          { $set: { currentBalance: previousBalance, updatedAt: new Date() } }
+        );
+        throw insertErr;
+      }
 
       return NextResponse.json(updated);
     }

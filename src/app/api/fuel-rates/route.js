@@ -19,18 +19,22 @@ export async function POST(request) {
     if (errorResponse) return errorResponse;
 
     const body = await request.json();
-    const { fuelType, rate } = body;
+    const { fuelType, rate, purchaseRate } = body;
 
     if (!fuelType || rate === undefined) {
       return NextResponse.json({ error: 'Fuel type and rate are required' }, { status: 400 });
     }
 
     const collection = await getCollection('fuelRates');
+    const updateFields = { rate: parseFloat(rate), updatedAt: new Date() };
+    if (purchaseRate !== undefined && purchaseRate !== '') {
+      updateFields.purchaseRate = Math.max(0, parseFloat(purchaseRate) || 0);
+    }
 
     // Upsert - update if exists, insert if not
     const result = await collection.findOneAndUpdate(
       { fuelType },
-      { $set: { rate: parseFloat(rate), updatedAt: new Date() } },
+      { $set: updateFields },
       { upsert: true, returnDocument: 'after' }
     );
 

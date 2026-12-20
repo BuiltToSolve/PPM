@@ -63,6 +63,20 @@ describe('Screen 4: Customer Khata (/customers)', () => {
     }, adminCookie);
     assert.equal(payRes.status, 200);
     assert.equal(payRes.data.currentBalance, 0); // 0 - 1500 capped at 0
+
+    // Verify payment was persisted in customerPayments collection
+    const historyRes = await apiGet(`/api/customers/${customerId}/payments`, adminCookie);
+    assert.equal(historyRes.status, 200);
+    assert.ok(Array.isArray(historyRes.data));
+    assert.ok(historyRes.data.length >= 1);
+    const savedPayment = historyRes.data[0];
+    assert.equal(savedPayment.amount, 1500);
+    assert.equal(savedPayment.paymentMode, 'UPI / Online');
+    assert.equal(savedPayment.notes, 'Test UTR #123456');
+    assert.equal(savedPayment.previousBalance, 0);
+    assert.equal(savedPayment.newBalance, 0);
+    assert.ok(savedPayment.date);
+    assert.ok(savedPayment.createdAt);
   });
 
   test('PUT /api/customers/:id rejects invalid payment amount with 400', async () => {

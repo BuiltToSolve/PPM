@@ -10,16 +10,21 @@ export async function PUT(request, { params }) {
 
     const { id } = await params;
     const body = await request.json();
-    const { rate } = body;
+    const { rate, purchaseRate } = body;
 
     if (rate === undefined) {
       return NextResponse.json({ error: 'Rate is required' }, { status: 400 });
     }
 
+    const updateFields = { rate: parseFloat(rate), updatedAt: new Date() };
+    if (purchaseRate !== undefined && purchaseRate !== '') {
+      updateFields.purchaseRate = Math.max(0, parseFloat(purchaseRate) || 0);
+    }
+
     const collection = await getCollection('fuelRates');
     const result = await collection.findOneAndUpdate(
       { _id: new ObjectId(id) },
-      { $set: { rate: parseFloat(rate), updatedAt: new Date() } },
+      { $set: updateFields },
       { returnDocument: 'after' }
     );
 

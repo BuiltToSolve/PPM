@@ -46,6 +46,13 @@ export const expenseSchema = z.object({
   amount: z.coerce.number().positive('Expense amount must be positive'),
 });
 
+export const stationExpenseSchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format'),
+  category: z.string().trim().min(1, 'Category is required').default('Other'),
+  description: z.string().trim().min(1, 'Expense description is required'),
+  amount: z.coerce.number().positive('Expense amount must be positive'),
+});
+
 export const debtEntrySchema = z.object({
   clientName: z.string().trim().min(1, 'Client name is required'),
   amount: z.coerce.number().positive('Debt amount must be positive'),

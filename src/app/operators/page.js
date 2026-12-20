@@ -151,7 +151,8 @@ export default function OperatorsPage() {
           <div className="empty-state-text">No operators added yet</div>
         </div>
       ) : (
-        operators.map((op) => (
+        <div className="desktop-grid-3">
+        {operators.map((op) => (
           <div key={op._id} className="list-item">
             <div className="list-item-info">
               <div className="list-item-name">{op.name}</div>
@@ -185,7 +186,8 @@ export default function OperatorsPage() {
               </div>
             )}
           </div>
-        ))
+        ))}
+        </div>
       )}
 
       <Modal isOpen={showModal} onClose={() => setShowModal(false)} title={editingOp ? 'Edit Operator' : 'Add Operator'}>

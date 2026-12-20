@@ -11,6 +11,7 @@ export default function FuelRatesPage() {
   const [showModal, setShowModal] = useState(false);
   const [editingRate, setEditingRate] = useState(null);
   const [rateValue, setRateValue] = useState('');
+  const [purchaseRateValue, setPurchaseRateValue] = useState('');
   const [toast, setToast] = useState('');
   const [userRole, setUserRole] = useState('admin');
 
@@ -61,6 +62,7 @@ export default function FuelRatesPage() {
     if (userRole !== 'admin') return;
     setEditingRate(rate);
     setRateValue(rate.rate.toString());
+    setPurchaseRateValue(rate.purchaseRate ? rate.purchaseRate.toString() : '');
     setShowModal(true);
   }
 
@@ -71,7 +73,10 @@ export default function FuelRatesPage() {
     try {
       await apiFetch(`/api/fuel-rates/${editingRate._id}`, {
         method: 'PUT',
-        body: JSON.stringify({ rate: parseFloat(rateValue) }),
+        body: JSON.stringify({
+          rate: parseFloat(rateValue),
+          purchaseRate: purchaseRateValue !== '' ? parseFloat(purchaseRateValue) : 0,
+        }),
       });
       setToast(`${editingRate.fuelType} rate updated`);
       setShowModal(false);
@@ -102,6 +107,7 @@ export default function FuelRatesPage() {
         <h1 className="page-title">Fuel Rates</h1>
       </div>
 
+      <div className="desktop-grid-2">
       {rates.map((rate) => (
         <div 
           key={rate._id} 
@@ -115,6 +121,11 @@ export default function FuelRatesPage() {
             </div>
             <div className="rate-updated">
               Updated: {rate.updatedAt ? new Date(rate.updatedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Never'}
+              {rate.purchaseRate > 0 && (
+                <span style={{ display: 'block', marginTop: 2, color: 'var(--success)', fontWeight: 600 }}>
+                  Purchase: ₹{rate.purchaseRate.toFixed(2)} · Margin: ₹{(rate.rate - rate.purchaseRate).toFixed(2)}/{rate.fuelType === 'CNG' ? 'kg' : 'L'}
+                </span>
+              )}
             </div>
           </div>
           <div>
@@ -123,6 +134,7 @@ export default function FuelRatesPage() {
           </div>
         </div>
       ))}
+      </div>
 
       {userRole !== 'manager' && (
         <p style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px', marginTop: 16 }}>
@@ -134,7 +146,7 @@ export default function FuelRatesPage() {
         <form onSubmit={handleSave}>
           <div className="form-group">
             <label className="form-label">
-              Rate per {editingRate?.fuelType === 'CNG' ? 'kg' : 'litre'} (₹)
+              Selling Rate per {editingRate?.fuelType === 'CNG' ? 'kg' : 'litre'} (₹) *
             </label>
             <input
               className="form-input"
@@ -146,6 +158,25 @@ export default function FuelRatesPage() {
               autoFocus
               required
             />
+          </div>
+          <div className="form-group">
+            <label className="form-label">
+              Purchase / Cost Rate per {editingRate?.fuelType === 'CNG' ? 'kg' : 'litre'} (₹) — Optional for P&amp;L
+            </label>
+            <input
+              className="form-input"
+              type="number"
+              step="0.01"
+              min="0"
+              value={purchaseRateValue}
+              onChange={(e) => setPurchaseRateValue(e.target.value)}
+              placeholder="0.00"
+            />
+            {rateValue !== '' && purchaseRateValue !== '' && !isNaN(parseFloat(rateValue)) && !isNaN(parseFloat(purchaseRateValue)) && (
+              <div style={{ fontSize: 12, color: 'var(--success)', fontWeight: 600, marginTop: 4 }}>
+                Dealer Margin: ₹{(parseFloat(rateValue) - parseFloat(purchaseRateValue)).toFixed(2)} / {editingRate?.fuelType === 'CNG' ? 'kg' : 'L'}
+              </div>
+            )}
           </div>
           <button type="submit" className="btn btn-primary btn-block">
             Update Rate

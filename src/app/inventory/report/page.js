@@ -118,11 +118,16 @@ function InventoryReportContent() {
       if (pdfHeader) pdfHeader.style.display = 'block';
 
       element.style.background = 'white';
+      element.classList.add('pdf-export-mode');
 
-      await html2pdf().set(opt).from(element).save();
-      
-      if (pdfHeader) pdfHeader.style.display = 'none';
-      buttons.forEach(btn => btn.style.display = '');
+      try {
+        await html2pdf().set(opt).from(element).save();
+      } finally {
+        element.classList.remove('pdf-export-mode');
+        element.style.background = '';
+        if (pdfHeader) pdfHeader.style.display = 'none';
+        buttons.forEach(btn => btn.style.display = '');
+      }
       
       setToast('PDF exported successfully');
     } catch (err) {

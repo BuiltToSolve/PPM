@@ -1,16 +1,23 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { loginAs, apiGet, apiPost } from '../helpers/testUtils.js';
+import { loginAs, apiGet, apiPost, apiDelete } from '../helpers/testUtils.js';
 
 describe('Screen 5: Underground Tanks & Dips (/tanks)', () => {
   let adminCookie = '';
+  let managerCookie = '';
   let tankId = '';
   let tankNumber = 1;
+  let createdDipIds = [];
 
-  test('Authenticate as admin', async () => {
-    const res = await loginAs('admin', 'RV@321');
+  test('Authenticate as admin and manager', async () => {
+    const [res, mgr] = await Promise.all([
+      loginAs('admin', 'RV@321'),
+      loginAs('manager', 'Manager@123'),
+    ]);
     assert.equal(res.status, 200);
+    assert.equal(mgr.status, 200);
     adminCookie = res.cookie;
+    managerCookie = mgr.cookie;
   });
 
   test('GET /api/tanks returns seeded or active underground tanks', async () => {
@@ -45,6 +52,7 @@ describe('Screen 5: Underground Tanks & Dips (/tanks)', () => {
     assert.equal(res.data.dipCm, 145.5);
     assert.equal(res.data.physicalStockLiters, 14200);
     assert.equal(res.data.waterDipCm, 0);
+    createdDipIds.push(res.data._id);
   });
 
   test('POST /api/tanks/dip-log logs water contamination dip height', async () => {
@@ -62,6 +70,7 @@ describe('Screen 5: Underground Tanks & Dips (/tanks)', () => {
     const res = await apiPost('/api/tanks/dip-log', payload, adminCookie);
     assert.equal(res.status, 201);
     assert.equal(res.data.waterDipCm, 1.2);
+    createdDipIds.push(res.data._id);
   });
 
   test('POST /api/tanks/dip-log rejects payload missing physical stock with 400', async () => {
@@ -81,5 +90,17 @@ describe('Screen 5: Underground Tanks & Dips (/tanks)', () => {
     assert.equal(res.status, 200);
     assert.ok(Array.isArray(res.data));
     assert.ok(res.data.length > 0);
+  });
+
+  test('DELETE /api/tanks/dip-log/:id rejects manager (403) and allows admin to delete dip record', async () => {
+    assert.ok(createdDipIds.length > 0);
+    const mgrDel = await apiDelete(`/api/tanks/dip-log/${createdDipIds[0]}`, managerCookie);
+    assert.equal(mgrDel.status, 403);
+
+    for (const id of createdDipIds) {
+      const delRes = await apiDelete(`/api/tanks/dip-log/${id}`, adminCookie);
+      assert.equal(delRes.status, 200);
+      assert.equal(delRes.data.success, true);
+    }
   });
 });

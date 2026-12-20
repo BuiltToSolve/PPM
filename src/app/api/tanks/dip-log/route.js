@@ -7,9 +7,16 @@ export async function GET(request) {
   try {
     const { searchParams } = new URL(request.url);
     const date = searchParams.get('date');
+    const startDate = searchParams.get('startDate');
+    const endDate = searchParams.get('endDate');
 
     const collection = await getCollection('tankDipLogs');
-    const filter = date ? { date } : {};
+    const filter = {};
+    if (date) {
+      filter.date = date;
+    } else if (startDate && endDate) {
+      filter.date = { $gte: startDate, $lte: endDate };
+    }
     const logs = await collection.find(filter).sort({ date: -1, createdAt: -1 }).toArray();
 
     return NextResponse.json(logs);
@@ -24,7 +31,19 @@ export async function POST(request) {
     if (errorResponse) return errorResponse;
 
     const body = await request.json();
-    const { tankId, tankNumber, fuelType, date, shift = 'Morning', dipCm, physicalStockLiters, waterDipCm = 0, testedReturnQty = 0 } = body;
+    const {
+      tankId,
+      tankNumber,
+      fuelType,
+      date,
+      shift = 'Morning',
+      dipCm,
+      physicalStockLiters,
+      waterDipCm = 0,
+      testedReturnQty = 0,
+      receivedLiters = 0,
+      notes = '',
+    } = body;
 
     if (!tankId || !date || dipCm === undefined || physicalStockLiters === undefined) {
       return NextResponse.json(
@@ -41,7 +60,8 @@ export async function POST(request) {
 
     const previousStock = tank.currentStockLiters || 0;
     const currentPhysical = parseFloat(physicalStockLiters) || 0;
-    const difference = Math.round((currentPhysical - previousStock) * 100) / 100;
+    const received = Math.max(0, parseFloat(receivedLiters) || 0);
+    const difference = Math.round((currentPhysical - (previousStock + received)) * 100) / 100;
 
     const dipLog = {
       tankId: new ObjectId(tankId),
@@ -53,8 +73,10 @@ export async function POST(request) {
       waterDipCm: parseFloat(waterDipCm) || 0,
       physicalStockLiters: currentPhysical,
       previousStockLiters: previousStock,
+      receivedLiters: received,
       varianceLiters: difference, // positive = gain, negative = loss/sales
       testedReturnQty: parseFloat(testedReturnQty) || 0,
+      notes: typeof notes === 'string' ? notes.trim() : '',
       createdAt: new Date(),
     };
 

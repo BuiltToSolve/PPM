@@ -120,42 +120,45 @@ export default function Dashboard() {
         )}
       </div>
 
-      {/* Fuel-wise Breakdown */}
-      {fuelEntries.length > 0 && (
-        <>
-          <div className="section-title">Fuel-wise Sales</div>
-          {fuelEntries.map(([fuel, info]) => (
-            <div key={fuel} className="list-item">
-              <div className="list-item-info">
-                <div className="list-item-name">{fuel}</div>
-                <div className="list-item-sub">{info.qty.toFixed(2)} L / kg</div>
-              </div>
-              <div style={{ fontWeight: 700, color: 'var(--accent)' }}>
-                ₹{info.amount.toLocaleString('en-IN')}
-              </div>
-            </div>
-          ))}
-        </>
-      )}
-
-      {/* Operator-wise Breakdown */}
-      {operatorEntries.length > 0 && (
-        <>
-          <div className="section-title">Operator-wise Sales</div>
-          {operatorEntries.map(([operator, info]) => (
-            <div key={operator} className="list-item">
-              <div className="list-item-info">
-                <div className="list-item-name">{operator}</div>
-                <div className="list-item-sub">
-                  Cash: ₹{info.cash.toLocaleString('en-IN')} | Digital: ₹{info.digital.toLocaleString('en-IN')} | HP: ₹{info.hp?.toLocaleString('en-IN') || 0}
+      {/* Fuel-wise & Operator-wise Breakdown */}
+      {(fuelEntries.length > 0 || operatorEntries.length > 0) && (
+        <div className="desktop-split">
+          {fuelEntries.length > 0 && (
+            <div>
+              <div className="section-title">Fuel-wise Sales</div>
+              {fuelEntries.map(([fuel, info]) => (
+                <div key={fuel} className="list-item">
+                  <div className="list-item-info">
+                    <div className="list-item-name">{fuel}</div>
+                    <div className="list-item-sub">{info.qty.toFixed(2)} L / kg</div>
+                  </div>
+                  <div style={{ fontWeight: 700, color: 'var(--accent)' }}>
+                    ₹{info.amount.toLocaleString('en-IN')}
+                  </div>
                 </div>
-              </div>
-              <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
-                ₹{info.amount.toLocaleString('en-IN')}
-              </div>
+              ))}
             </div>
-          ))}
-        </>
+          )}
+
+          {operatorEntries.length > 0 && (
+            <div>
+              <div className="section-title">Operator-wise Sales</div>
+              {operatorEntries.map(([operator, info]) => (
+                <div key={operator} className="list-item">
+                  <div className="list-item-info">
+                    <div className="list-item-name">{operator}</div>
+                    <div className="list-item-sub">
+                      Cash: ₹{info.cash.toLocaleString('en-IN')} | Digital: ₹{info.digital.toLocaleString('en-IN')} | HP: ₹{info.hp?.toLocaleString('en-IN') || 0}
+                    </div>
+                  </div>
+                  <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
+                    ₹{info.amount.toLocaleString('en-IN')}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       )}
 
       {data.totalEntries === 0 && (

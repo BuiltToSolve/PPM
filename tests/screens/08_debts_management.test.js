@@ -68,6 +68,16 @@ describe('Screen 8: All Debts Management (/debts)', () => {
     assert.ok(res.data.every((d) => d.debtSettled !== true));
   });
 
+  test('GET /api/debts?status=unsettled&clientName=... filters pending debts by customer name', async () => {
+    const fleetARes = await apiGet('/api/debts?status=unsettled&clientName=fleet%20a', adminCookie);
+    assert.equal(fleetARes.status, 200);
+    assert.ok(fleetARes.data.some((d) => d._id === sampleDebtSaleId));
+
+    const otherRes = await apiGet('/api/debts?status=unsettled&clientName=Nonexistent%20Fleet%20XYZ', adminCookie);
+    assert.equal(otherRes.status, 200);
+    assert.equal(otherRes.data.some((d) => d._id === sampleDebtSaleId), false);
+  });
+
   test('PUT /api/daily-sales/:id settles single debt entry (Manager allowed)', async () => {
     assert.ok(sampleDebtSaleId);
     // Settle entry index 0 ('Fleet A')

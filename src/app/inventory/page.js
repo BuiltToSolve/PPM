@@ -142,9 +142,6 @@ export default function InventoryPage() {
   return (
     <div className="page">
       <div className="page-header">
-        <button className="btn btn-outline" style={{ opacity: 0, pointerEvents: 'none' }}>
-          Add
-        </button>
         <h1 className="page-title">Inventory</h1>
         {userRole !== 'viewer' && (
           <button className="btn btn-primary" onClick={openAdd}>
@@ -159,7 +156,7 @@ export default function InventoryPage() {
           <div className="empty-state-text">No items in inventory</div>
         </div>
       ) : (
-        <div style={{ display: 'grid', gap: '12px' }}>
+        <div className="desktop-grid-3" style={{ display: 'grid', gap: '12px' }}>
           {items.map((item) => (
             <div key={item._id} className="card" style={{ marginBottom: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>

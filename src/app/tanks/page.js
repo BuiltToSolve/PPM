@@ -4,13 +4,16 @@ import { useState, useEffect, useCallback } from 'react';
 import Modal from '@/components/Modal';
 import Toast from '@/components/Toast';
 import { apiFetch } from '@/lib/apiClient';
-import { Droplet, Plus, RefreshCw } from 'lucide-react';
+import { Droplet, Plus, RefreshCw, Trash2 } from 'lucide-react';
 
 export default function TanksPage() {
   const [tanks, setTanks] = useState([]);
   const [dipLogs, setDipLogs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [dipToDelete, setDipToDelete] = useState(null);
+  const [deleting, setDeleting] = useState(false);
   const [toast, setToast] = useState('');
   const [userRole, setUserRole] = useState('admin');
 
@@ -23,6 +26,8 @@ export default function TanksPage() {
   const [dipCm, setDipCm] = useState('');
   const [physicalStockLiters, setPhysicalStockLiters] = useState('');
   const [waterDipCm, setWaterDipCm] = useState('0');
+  const [receivedLiters, setReceivedLiters] = useState('');
+  const [dipNotes, setDipNotes] = useState('');
 
   const fetchTanksAndLogs = useCallback(async () => {
     try {
@@ -72,6 +77,8 @@ export default function TanksPage() {
     setDipCm('');
     setPhysicalStockLiters('');
     setWaterDipCm('0');
+    setReceivedLiters('');
+    setDipNotes('');
     setShowModal(true);
   }
 
@@ -96,6 +103,8 @@ export default function TanksPage() {
           dipCm: parseFloat(dipCm),
           waterDipCm: parseFloat(waterDipCm) || 0,
           physicalStockLiters: parseFloat(physicalStockLiters),
+          receivedLiters: parseFloat(receivedLiters) || 0,
+          notes: dipNotes.trim(),
         }),
       });
 
@@ -104,6 +113,29 @@ export default function TanksPage() {
       fetchTanksAndLogs();
     } catch (err) {
       setToast(err.message || 'Error saving dip log');
+    }
+  }
+
+  function promptDeleteDip(log) {
+    setDipToDelete(log);
+    setShowDeleteModal(true);
+  }
+
+  async function handleDeleteDip() {
+    if (!dipToDelete) return;
+    setDeleting(true);
+    try {
+      await apiFetch(`/api/tanks/dip-log/${dipToDelete._id}`, {
+        method: 'DELETE',
+      });
+      setToast('Tank dip record deleted');
+      setShowDeleteModal(false);
+      setDipToDelete(null);
+      fetchTanksAndLogs();
+    } catch (err) {
+      setToast(err.message || 'Error deleting dip record');
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -127,7 +159,7 @@ export default function TanksPage() {
       </div>
 
       {/* Tank Cards Grid */}
-      <div className="stats-grid" style={{ marginBottom: 24 }}>
+      <div className="stats-grid desktop-grid-3" style={{ marginBottom: 24 }}>
         {tanks.map((tank) => {
           const pct = Math.min(100, Math.round(((tank.currentStockLiters || 0) / tank.capacityLiters) * 100));
           return (
@@ -188,8 +220,10 @@ export default function TanksPage() {
                   <th>Tank</th>
                   <th>Shift</th>
                   <th>Dip (cm)</th>
+                  <th className="text-right">Received (L)</th>
                   <th className="text-right">Physical Stock (L)</th>
                   <th className="text-right">Net Change</th>
+                  {userRole === 'admin' && <th></th>}
                 </tr>
               </thead>
               <tbody>
@@ -199,6 +233,9 @@ export default function TanksPage() {
                     <td>Tank #{log.tankNumber} ({log.fuelType})</td>
                     <td>{log.shift}</td>
                     <td>{log.dipCm} cm</td>
+                    <td className="text-right" style={{ color: log.receivedLiters > 0 ? 'var(--accent)' : 'var(--text-muted)' }}>
+                      {log.receivedLiters > 0 ? `+${log.receivedLiters.toLocaleString('en-IN')} L` : '—'}
+                    </td>
                     <td className="text-right" style={{ fontWeight: 600 }}>
                       {log.physicalStockLiters?.toLocaleString('en-IN')} L
                     </td>
@@ -211,6 +248,18 @@ export default function TanksPage() {
                     >
                       {log.varianceLiters >= 0 ? `+${log.varianceLiters}` : log.varianceLiters} L
                     </td>
+                    {userRole === 'admin' && (
+                      <td className="text-right">
+                        <button
+                          type="button"
+                          className="btn-icon danger"
+                          title="Delete dip record"
+                          onClick={() => promptDeleteDip(log)}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -289,16 +338,41 @@ export default function TanksPage() {
             </div>
           </div>
 
+          <div className="form-row">
+            <div className="form-group">
+              <label className="form-label">Fuel Received / Tanker (L)</label>
+              <input
+                className="form-input"
+                type="number"
+                step="1"
+                min="0"
+                value={receivedLiters}
+                onChange={(e) => setReceivedLiters(e.target.value)}
+                placeholder="0 (if tanker unloaded)"
+              />
+            </div>
+            <div className="form-group">
+              <label className="form-label">Water Dip (cm) - Optional</label>
+              <input
+                className="form-input"
+                type="number"
+                step="0.1"
+                min="0"
+                value={waterDipCm}
+                onChange={(e) => setWaterDipCm(e.target.value)}
+                placeholder="0.0"
+              />
+            </div>
+          </div>
+
           <div className="form-group">
-            <label className="form-label">Water Dip (cm) - Optional</label>
+            <label className="form-label">Notes (Optional)</label>
             <input
               className="form-input"
-              type="number"
-              step="0.1"
-              min="0"
-              value={waterDipCm}
-              onChange={(e) => setWaterDipCm(e.target.value)}
-              placeholder="0.0"
+              type="text"
+              value={dipNotes}
+              onChange={(e) => setDipNotes(e.target.value)}
+              placeholder="e.g. Tanker invoice # / Evening close"
             />
           </div>
 
@@ -306,6 +380,43 @@ export default function TanksPage() {
             Save Dip Record
           </button>
         </form>
+      </Modal>
+
+      {/* Delete Dip Confirmation Modal */}
+      <Modal
+        isOpen={showDeleteModal}
+        onClose={() => { if (!deleting) setShowDeleteModal(false); }}
+        title="Confirm Delete Dip Record"
+      >
+        <div style={{ padding: '8px 0' }}>
+          <p style={{ fontSize: 14, marginBottom: 12, lineHeight: 1.5 }}>
+            Are you sure you want to delete this dip record for{' '}
+            <strong>Tank #{dipToDelete?.tankNumber} ({dipToDelete?.fuelType})</strong> on{' '}
+            <strong>{dipToDelete?.date}</strong> ({dipToDelete?.shift})?
+          </p>
+          <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 20, lineHeight: 1.5 }}>
+            Physical stock recorded: <strong>{dipToDelete?.physicalStockLiters?.toLocaleString('en-IN')} L</strong> ({dipToDelete?.dipCm} cm). Deleting will re-sync the tank&apos;s current stock to the latest remaining dip record.
+          </p>
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => setShowDeleteModal(false)}
+              disabled={deleting}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn"
+              style={{ background: 'var(--danger)', color: 'white' }}
+              onClick={handleDeleteDip}
+              disabled={deleting}
+            >
+              {deleting ? 'Deleting...' : 'Delete Record'}
+            </button>
+          </div>
+        </div>
       </Modal>
 
       {toast && <Toast message={toast} onDone={() => setToast('')} />}

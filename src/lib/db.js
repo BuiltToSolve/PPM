@@ -57,10 +57,20 @@ export async function ensureIndexes() {
     const operators = db.collection('operators');
     await operators.createIndex({ active: 1 });
 
-    // 6. customers
+    // 6. customers & customerPayments
     const customers = db.collection('customers');
     await customers.createIndex({ name: 1 });
     await customers.createIndex({ phone: 1 });
+
+    const customerPayments = db.collection('customerPayments');
+    await customerPayments.createIndex({ customerId: 1, createdAt: -1 });
+
+    // 7. tankDipLogs & expenses
+    const tankDipLogs = db.collection('tankDipLogs');
+    await tankDipLogs.createIndex({ date: 1, tankId: 1 });
+
+    const expenses = db.collection('expenses');
+    await expenses.createIndex({ date: 1 });
 
     indexesEnsured = true;
   } catch (err) {

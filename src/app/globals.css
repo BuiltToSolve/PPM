@@ -60,21 +60,29 @@ body {
 .page-header {
   position: relative;
   display: flex !important;
+  flex-direction: column;
   align-items: center;
-  justify-content: flex-end !important;
-  min-height: 40px;
+  justify-content: center !important;
+  gap: 10px;
+  min-height: 44px;
   margin-bottom: 20px;
+  text-align: center;
 }
 
 .page-title {
   font-size: 22px;
   font-weight: 700;
   color: var(--text-primary);
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
+  position: static;
+  transform: none;
   margin: 0;
-  white-space: nowrap;
+  line-height: 1.25;
+  text-align: center;
+}
+
+.page-header > :not(.page-title) {
+  justify-content: center;
+  flex-wrap: wrap;
 }
 
 /* ===== CARDS ===== */
@@ -945,6 +953,297 @@ select.form-input {
     display: flex;
     flex-direction: column;
     gap: 8px;
+  }
+}
+
+/* ===== PROFIT & LOSS RESPONSIVE LAYOUT ===== */
+.pnl-page {
+  max-width: 960px;
+}
+
+.pnl-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.pnl-title {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin: 0;
+  line-height: 1.2;
+}
+
+.pnl-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pnl-table th,
+.pnl-table td {
+  white-space: nowrap;
+  padding: 9px 7px;
+  font-size: 12.5px;
+}
+
+.pnl-mobile-only {
+  display: none;
+}
+
+.pnl-desktop-only {
+  display: block;
+}
+
+.pnl-mobile-card {
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  background: var(--bg-input);
+}
+
+.pnl-mobile-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.pnl-mobile-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  font-size: 12px;
+}
+
+.pnl-mobile-kv {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pnl-mobile-k {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.pnl-mobile-v {
+  font-weight: 600;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+@media (max-width: 640px) {
+  .pnl-header {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+
+  .pnl-title {
+    font-size: 20px;
+    text-align: center;
+  }
+
+  .pnl-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .pnl-actions .btn {
+    flex: 1 1 auto;
+    padding: 8px 10px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .pnl-desktop-only {
+    display: none;
+  }
+
+  .pnl-mobile-only {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+}
+
+.debts-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+/* ===== DESKTOP FLUID LAYOUT (MOBILE <= 768px UNTOUCHED) ===== */
+@media (min-width: 900px) {
+  .debts-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    align-items: start;
+  }
+  .page {
+    max-width: 100%;
+    padding: 16px 32px 28px 32px;
+    margin: 0;
+  }
+
+  .sidebar-nav.closed ~ .main-content .page-header,
+  .sidebar-nav.closed ~ .main-content .pnl-header {
+    padding-left: 52px;
+    padding-right: 52px;
+    transition: padding 0.25s ease;
+  }
+
+  .pnl-page {
+    max-width: 100%;
+  }
+
+  .page-header,
+  .pnl-header {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+    min-height: 44px;
+    text-align: center;
+  }
+
+  .page-header .page-title,
+  .pnl-header .pnl-title {
+    grid-column: 2;
+    justify-self: center;
+    text-align: center;
+    position: static;
+    left: auto;
+    transform: none;
+  }
+
+  .page-header > :not(.page-title),
+  .pnl-header > :not(.pnl-title) {
+    grid-column: 3;
+    justify-self: end;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+
+  .stats-grid {
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 14px;
+  }
+
+  .stat-card.full-width {
+    grid-column: 1 / -1;
+  }
+
+  .desktop-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    align-items: start;
+  }
+
+  .desktop-grid-2 > .sale-card,
+  .desktop-grid-2 > .card,
+  .desktop-grid-2 > .list-item,
+  .desktop-grid-2 > .rate-card {
+    margin-bottom: 0 !important;
+  }
+
+  .desktop-grid-3 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    align-items: stretch;
+  }
+
+  .desktop-grid-3 > .card,
+  .desktop-grid-3 > .list-item,
+  .desktop-grid-3 > .stat-card {
+    margin-bottom: 0 !important;
+  }
+
+  .desktop-split {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+    align-items: start;
+  }
+
+  .desktop-toolbar {
+    display: grid;
+    grid-template-columns: 320px minmax(0, 1fr);
+    gap: 16px;
+    align-items: stretch;
+    margin-bottom: 16px;
+  }
+
+  .desktop-toolbar > * {
+    margin-bottom: 0 !important;
+  }
+
+  .desktop-filter-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    align-items: stretch;
+    margin-bottom: 16px;
+  }
+
+  .desktop-filter-row > * {
+    margin-bottom: 0 !important;
+  }
+
+  .date-nav {
+    max-width: 420px;
+  }
+
+  .modal-overlay {
+    align-items: center;
+    padding: 20px;
+  }
+
+  .modal-content {
+    border-radius: 16px;
+  }
+
+  /* Keep exported PDFs constrained cleanly to A4 portrait width */
+  .pdf-export-mode {
+    width: 740px !important;
+    max-width: 740px !important;
+    margin: 0 auto !important;
+    background: #ffffff !important;
+  }
+
+  .pdf-export-mode .stats-grid {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+
+  .pdf-export-mode .desktop-split,
+  .pdf-export-mode .desktop-grid-2,
+  .pdf-export-mode .desktop-grid-3 {
+    display: block !important;
+  }
+}
+
+@media (min-width: 1280px) {
+  .desktop-grid-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 

@@ -302,6 +302,8 @@ export default function DebtsPage() {
         )}
       </div>
 
+      {/* Period & Search Filters */}
+      <div className="desktop-filter-row">
       {/* Month & Year Filter Selector */}
       <div className="card" style={{ padding: '14px 16px', marginBottom: 14, overflow: 'hidden' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
@@ -504,6 +506,7 @@ export default function DebtsPage() {
             </div>
           </div>
         )}
+      </div>
       </div>
 
       {/* Summary Totals Cards for All, Unsettled, Settled */}
@@ -770,7 +773,7 @@ export default function DebtsPage() {
           </div>
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 24 }}>
+        <div className="debts-grid">
           {displayedDebts.map((sale) => {
             const isOperatorMatched = searchTrimmed && sale.operatorName && sale.operatorName.toLowerCase().includes(searchTrimmed);
 
