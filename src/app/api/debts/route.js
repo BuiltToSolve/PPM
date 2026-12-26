@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getCollection } from '@/lib/db';
+import { ObjectId } from 'mongodb';
 
 function escapeRegex(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -10,29 +11,37 @@ export async function GET(request) {
     const { searchParams } = new URL(request.url);
     const status = searchParams.get('status') || 'all';
     const clientName = searchParams.get('clientName')?.trim() || '';
+    const operatorId = searchParams.get('operatorId')?.trim() || '';
+    const customerId = searchParams.get('customerId')?.trim() || '';
+    const entityType = searchParams.get('entityType')?.trim() || '';
 
     const collection = await getCollection('dailySales');
 
-    let query = { debtAmount: { $gt: 0 } };
+    const query = { debtAmount: { $gt: 0 } };
     if (status === 'unsettled') {
       query.debtSettled = { $ne: true };
     } else if (status === 'settled') {
       query.debtSettled = true;
     }
 
-    if (clientName) {
-      const nameRegex = new RegExp(`^\\s*${escapeRegex(clientName)}\\s*$`, 'i');
-      if (status === 'unsettled') {
-        query.debtEntries = {
-          $elemMatch: { clientName: nameRegex, settled: { $ne: true } },
-        };
-      } else if (status === 'settled') {
-        query.debtEntries = {
-          $elemMatch: { clientName: nameRegex, settled: true },
-        };
-      } else {
-        query['debtEntries.clientName'] = nameRegex;
-      }
+    const elemMatch = {};
+    if (status === 'unsettled') elemMatch.settled = { $ne: true };
+    if (status === 'settled') elemMatch.settled = true;
+
+    if (entityType === 'operator' || entityType === 'customer') {
+      elemMatch.entityType = entityType;
+    }
+
+    if (operatorId && ObjectId.isValid(operatorId)) {
+      elemMatch.operatorId = new ObjectId(operatorId);
+    } else if (customerId && ObjectId.isValid(customerId)) {
+      elemMatch.customerId = new ObjectId(customerId);
+    } else if (clientName) {
+      elemMatch.clientName = new RegExp(`^\\s*${escapeRegex(clientName)}\\s*$`, 'i');
+    }
+
+    if (Object.keys(elemMatch).length > 0 && (operatorId || customerId || clientName || entityType)) {
+      query.debtEntries = { $elemMatch: elemMatch };
     }
 
     const debts = await collection

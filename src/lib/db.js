@@ -1,6 +1,6 @@
 import clientPromise from './mongodb.js';
 
-const DB_NAME = 'ppm';
+const DB_NAME = process.env.MONGODB_DB_NAME || 'ppm';
 
 export async function getDb() {
   const client = await clientPromise;
@@ -39,6 +39,9 @@ export async function ensureIndexes() {
     await dailySales.createIndex({ date: 1 });
     await dailySales.createIndex({ debtAmount: 1, debtSettled: 1 });
     await dailySales.createIndex({ operatorId: 1 });
+    await dailySales.createIndex({ 'debtEntries.operatorId': 1, 'debtEntries.settled': 1 });
+    await dailySales.createIndex({ 'debtEntries.customerId': 1, 'debtEntries.settled': 1 });
+    await dailySales.createIndex({ 'debtEntries.entityType': 1 });
 
     // 2. users (unique username)
     const users = db.collection('users');
@@ -53,9 +56,18 @@ export async function ensureIndexes() {
     await inventory.createIndex({ category: 1 });
     await inventory.createIndex({ name: 1 });
 
-    // 5. operators
+    // 5. operators & operatorLedger & operatorSalaryPayments
     const operators = db.collection('operators');
     await operators.createIndex({ active: 1 });
+
+    const operatorLedger = db.collection('operatorLedger');
+    await operatorLedger.createIndex({ operatorId: 1, date: -1, createdAt: -1 });
+    await operatorLedger.createIndex({ operatorId: 1, type: 1 });
+    await operatorLedger.createIndex({ month: 1 });
+
+    const operatorSalaryPayments = db.collection('operatorSalaryPayments');
+    await operatorSalaryPayments.createIndex({ operatorId: 1, month: -1, createdAt: -1 });
+    await operatorSalaryPayments.createIndex({ month: 1 });
 
     // 6. customers & customerPayments
     const customers = db.collection('customers');
@@ -64,6 +76,19 @@ export async function ensureIndexes() {
 
     const customerPayments = db.collection('customerPayments');
     await customerPayments.createIndex({ customerId: 1, createdAt: -1 });
+    await customerPayments.createIndex({ status: 1, paymentMode: 1, createdAt: -1 });
+    await customerPayments.createIndex({ customerId: 1, status: 1 });
+    await customerPayments.createIndex(
+      { chequeNumber: 1 },
+      {
+        unique: true,
+        partialFilterExpression: {
+          paymentMode: 'Cheque',
+          chequeNumber: { $type: 'string', $gt: '' },
+          status: { $in: ['pending', 'cleared'] },
+        },
+      }
+    );
 
     // 7. tankDipLogs & expenses
     const tankDipLogs = db.collection('tankDipLogs');

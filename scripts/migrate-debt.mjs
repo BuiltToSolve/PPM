@@ -11,7 +11,7 @@ if (!uri) {
 async function migrate() {
   const client = new MongoClient(uri);
   await client.connect();
-  const db = client.db('ppm');
+  const db = client.db(process.env.MONGODB_DB_NAME || 'ppm');
   const collection = db.collection('dailySales');
 
   // Find all entries without debtAmount field

@@ -29,11 +29,13 @@ export async function POST(request) {
       );
     }
 
-    const { name, phone } = result.data;
+    const { name, phone, monthlySalary = 0 } = result.data;
     const collection = await getCollection('operators');
     const operator = {
       name: name.trim(),
       phone: phone?.trim() || '',
+      monthlySalary: Math.round((Number(monthlySalary) || 0) * 100) / 100,
+      advanceBalance: 0,
       active: true,
       createdAt: new Date(),
       updatedAt: new Date(),

@@ -23,14 +23,13 @@ describe('Screen 4: Customer Khata (/customers)', () => {
       name: `Sharma Logistics Test ${Date.now()}`,
       phone: '9876543210',
       vehicleNumber: 'RJ14-GB-9999',
-      creditLimit: 75000,
     };
     const res = await apiPost('/api/customers', payload, adminCookie);
     assert.equal(res.status, 201);
     assert.ok(res.data._id);
     assert.equal(res.data.name, payload.name);
     assert.equal(res.data.currentBalance, 0);
-    assert.equal(res.data.creditLimit, 75000);
+    assert.equal(res.data.creditLimit, undefined);
     customerId = res.data._id;
   });
 
@@ -42,27 +41,28 @@ describe('Screen 4: Customer Khata (/customers)', () => {
 
   test('PUT /api/customers/:id updates customer information', async () => {
     assert.ok(customerId);
+    const renamed = `Sharma Logistics Renamed ${Date.now()}`;
     const update = {
+      name: renamed,
       phone: '9988776655',
-      creditLimit: 100000,
     };
     const res = await apiPut(`/api/customers/${customerId}`, update, adminCookie);
     assert.equal(res.status, 200);
+    assert.equal(res.data.name, renamed);
     assert.equal(res.data.phone, '9988776655');
-    assert.equal(res.data.creditLimit, 100000);
   });
 
   test('PUT /api/customers/:id records payment received and reduces balance', async () => {
     assert.ok(customerId);
     // 1. Manually simulate an outstanding balance of 5,000
-    // Using payment test: payment should not reduce below zero
+    // Using payment test: overpayment becomes negative advance credit (-1500)
     const payRes = await apiPut(`/api/customers/${customerId}`, {
       paymentAmount: 1500,
       paymentMode: 'UPI / Online',
       notes: 'Test UTR #123456',
     }, adminCookie);
     assert.equal(payRes.status, 200);
-    assert.equal(payRes.data.currentBalance, 0); // 0 - 1500 capped at 0
+    assert.equal(payRes.data.currentBalance, -1500);
 
     // Verify payment was persisted in customerPayments collection
     const historyRes = await apiGet(`/api/customers/${customerId}/payments`, adminCookie);
@@ -74,9 +74,12 @@ describe('Screen 4: Customer Khata (/customers)', () => {
     assert.equal(savedPayment.paymentMode, 'UPI / Online');
     assert.equal(savedPayment.notes, 'Test UTR #123456');
     assert.equal(savedPayment.previousBalance, 0);
-    assert.equal(savedPayment.newBalance, 0);
+    assert.equal(savedPayment.newBalance, -1500);
     assert.ok(savedPayment.date);
     assert.ok(savedPayment.createdAt);
+
+    // Clear advance credit back to 0 so delete test succeeds
+    await apiPut(`/api/customers/${customerId}`, { currentBalance: 0 }, adminCookie);
   });
 
   test('PUT /api/customers/:id rejects invalid payment amount with 400', async () => {
@@ -93,7 +96,6 @@ describe('Screen 4: Customer Khata (/customers)', () => {
     const newCust = await apiPost('/api/customers', {
       name: `Unsettled Fleet ${Date.now()}`,
       phone: '9876543211',
-      creditLimit: 50000,
     }, adminCookie);
     assert.equal(newCust.status, 201);
     const withDebtId = newCust.data._id;

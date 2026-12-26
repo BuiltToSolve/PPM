@@ -304,14 +304,40 @@ export default function DailySalesPage() {
 
   function updateDebtEntry(index, field, value) {
     const newEntries = [...(formData.debtEntries || [])];
-    newEntries[index] = { ...newEntries[index], [field]: value };
+    const updated = { ...newEntries[index], [field]: value };
+
+    if (field === 'clientName') {
+      const norm = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+      const target = norm(value);
+      const matchedOp = target ? operators.find((o) => norm(o.name) === target) : null;
+      const matchedCust = !matchedOp && target ? customers.find((c) => norm(c.name) === target) : null;
+
+      if (matchedOp) {
+        updated.entityType = 'operator';
+        updated.operatorId = matchedOp._id;
+        updated.customerId = null;
+      } else if (matchedCust) {
+        updated.entityType = 'customer';
+        updated.customerId = matchedCust._id;
+        updated.operatorId = null;
+      } else {
+        updated.entityType = undefined;
+        updated.operatorId = null;
+        updated.customerId = null;
+      }
+    }
+
+    newEntries[index] = updated;
     setFormData((prev) => ({ ...prev, debtEntries: newEntries }));
   }
 
   function addDebtEntry() {
     setFormData((prev) => ({
       ...prev,
-      debtEntries: [...(prev.debtEntries || []), { clientName: '', amount: '', settled: false }],
+      debtEntries: [
+        ...(prev.debtEntries || []),
+        { clientName: '', amount: '', settled: false, operatorId: null, customerId: null },
+      ],
     }));
   }
 
@@ -588,7 +614,7 @@ export default function DailySalesPage() {
 
       {/* Day Summary */}
       {!loading && sales.length > 0 && (
-        <div className="stats-grid" style={{ marginBottom: 20 }}>
+        <div className="stats-grid daily-sales-stats" style={{ marginBottom: 20 }}>
           <div className="stat-card accent full-width" style={{ textAlign: 'center' }}>
             <div className="stat-value">₹{dayTotal.toLocaleString('en-IN')}</div>
             <div className="stat-label" style={{ color: 'rgba(255,255,255,0.8)' }}>Total Sale</div>
@@ -606,7 +632,7 @@ export default function DailySalesPage() {
             <div className="stat-label">HP</div>
           </div>
           {dayTotalDebt > 0 && (
-            <div className="stat-card">
+            <div className="stat-card" style={{ textAlign: 'center' }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                 <div>
                   <div className="stat-value" style={{ fontSize: 18, color: 'var(--danger)' }}>

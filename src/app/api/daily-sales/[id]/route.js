@@ -2,6 +2,11 @@ import { NextResponse } from 'next/server';
 import { getCollection } from '@/lib/db';
 import { ObjectId } from 'mongodb';
 import { authenticateRequest } from '@/lib/serverAuth';
+import {
+  toObjectIdOrNull,
+  resolveDebtEntry,
+  applyCustomerBalanceDeltas,
+} from '@/lib/debtLinking';
 
 export async function PUT(request, { params }) {
   try {
@@ -17,22 +22,35 @@ export async function PUT(request, { params }) {
     }
 
     const collection = await getCollection('dailySales');
+    const customersCollection = await getCollection('customers');
 
     const updateData = { ...body, updatedAt: new Date() };
     delete updateData._id;
     if (updateData.pumpNumber !== undefined && updateData.pumpNumber !== '') {
       updateData.pumpNumber = parseInt(updateData.pumpNumber, 10);
     }
+    if (updateData.operatorId !== undefined) {
+      const parsedOpId = toObjectIdOrNull(updateData.operatorId);
+      if (parsedOpId) updateData.operatorId = parsedOpId;
+    }
 
     // Handle debt settle action
     if (body.debtSettled !== undefined && Object.keys(body).length <= 2) {
-      let setUpdates = { debtSettled: body.debtSettled, updatedAt: new Date() };
+      const existingSale = await collection.findOne({ _id: new ObjectId(id) });
+      if (!existingSale) {
+        return NextResponse.json({ error: 'Sale entry not found' }, { status: 404 });
+      }
 
-      if (body.debtSettled === true) {
-        const sale = await collection.findOne({ _id: new ObjectId(id) });
-        if (sale && sale.debtEntries && sale.debtEntries.length > 0) {
-          setUpdates.debtEntries = sale.debtEntries.map(e => ({ ...e, settled: true }));
-        }
+      const oldEntries = existingSale.debtEntries || [];
+      const oldSettled = Boolean(existingSale.debtSettled);
+      const setUpdates = { debtSettled: body.debtSettled, updatedAt: new Date() };
+      let newEntries = oldEntries;
+
+      if (body.debtSettled === true && oldEntries.length > 0) {
+        newEntries = oldEntries.map(e => ({ ...e, settled: true }));
+        setUpdates.debtEntries = newEntries;
+      } else if (body.debtSettled === false && oldEntries.length > 0) {
+        newEntries = oldEntries;
       }
 
       const result = await collection.findOneAndUpdate(
@@ -45,6 +63,18 @@ export async function PUT(request, { params }) {
         return NextResponse.json({ error: 'Sale entry not found' }, { status: 404 });
       }
 
+      try {
+        await applyCustomerBalanceDeltas(
+          customersCollection,
+          oldEntries,
+          oldSettled,
+          newEntries,
+          Boolean(body.debtSettled)
+        );
+      } catch (err) {
+        console.error('Error syncing customer balance on settle:', err);
+      }
+
       return NextResponse.json(result);
     }
 
@@ -52,6 +82,9 @@ export async function PUT(request, { params }) {
     if (body.settleDebtEntryIndex !== undefined && Object.keys(body).length <= 2) {
       const sale = await collection.findOne({ _id: new ObjectId(id) });
       if (!sale) return NextResponse.json({ error: 'Sale not found' }, { status: 404 });
+
+      const oldEntries = (sale.debtEntries || []).map(e => ({ ...e }));
+      const oldSettled = Boolean(sale.debtSettled);
 
       if (sale.debtEntries && sale.debtEntries[body.settleDebtEntryIndex]) {
         sale.debtEntries[body.settleDebtEntryIndex].settled = true;
@@ -64,15 +97,40 @@ export async function PUT(request, { params }) {
           { $set: { debtEntries: sale.debtEntries, debtSettled: allSettled, updatedAt: new Date() } },
           { returnDocument: 'after' }
         );
+
+        try {
+          await applyCustomerBalanceDeltas(
+            customersCollection,
+            oldEntries,
+            oldSettled,
+            sale.debtEntries,
+            allSettled
+          );
+        } catch (err) {
+          console.error('Error syncing customer balance on entry settle:', err);
+        }
+
         return NextResponse.json(result);
       }
       return NextResponse.json({ error: 'Debt entry not found' }, { status: 404 });
     }
 
     // Recalculate if readings or items changed
+    const existingSale = await collection.findOne({ _id: new ObjectId(id) });
+    if (!existingSale) {
+      return NextResponse.json({ error: 'Sale entry not found' }, { status: 404 });
+    }
+    const oldDebtEntries = existingSale.debtEntries || [];
+    const oldDebtSettled = Boolean(existingSale.debtSettled);
+
     if (body.fuels !== undefined || body.items !== undefined) {
+      const operatorsCollection = await getCollection('operators');
+      const [operatorsList, customersList] = await Promise.all([
+        operatorsCollection.find({}).toArray(),
+        customersCollection.find({}).toArray(),
+      ]);
+
       let grandTotalAmount = 0;
-      const existingSale = await collection.findOne({ _id: new ObjectId(id) });
       const saleType = existingSale ? existingSale.saleType || 'fuel' : 'fuel';
 
       if (saleType === 'fuel' && body.fuels !== undefined) {
@@ -181,11 +239,12 @@ export async function PUT(request, { params }) {
         const amt = parseFloat(entry.amount) || 0;
         if (amt > 0) {
           sumOfDebts += amt;
-          finalDebtEntries.push({
-            clientName: entry.clientName || 'Unknown',
-            amount: amt,
-            settled: entry.settled || false
-          });
+          finalDebtEntries.push(
+            resolveDebtEntry(
+              { ...entry, amount: amt, settled: Boolean(entry.settled) },
+              { operators: operatorsList, customers: customersList }
+            )
+          );
         }
       });
 
@@ -194,10 +253,15 @@ export async function PUT(request, { params }) {
       const pendingDebt = Math.round((rawDiff - sumOfDebts) * 100) / 100;
 
       if (pendingDebt > 0) {
+        const effectiveOpId = toObjectIdOrNull(updateData.operatorId || existingSale.operatorId);
+        const effectiveOp = operatorsList.find(o => String(o._id) === String(effectiveOpId));
         finalDebtEntries.push({
-          clientName: updateData.operatorName || body.operatorName || existingSale.operatorName,
+          entityType: 'operator',
+          operatorId: effectiveOpId,
+          customerId: null,
+          clientName: effectiveOp ? effectiveOp.name : (updateData.operatorName || body.operatorName || existingSale.operatorName),
           amount: pendingDebt,
-          settled: false
+          settled: false,
         });
         debtAmount = Math.round((sumOfDebts + pendingDebt) * 100) / 100;
       } else {
@@ -221,6 +285,20 @@ export async function PUT(request, { params }) {
       return NextResponse.json({ error: 'Sale entry not found' }, { status: 404 });
     }
 
+    if (updateData.debtEntries !== undefined) {
+      try {
+        await applyCustomerBalanceDeltas(
+          customersCollection,
+          oldDebtEntries,
+          oldDebtSettled,
+          updateData.debtEntries,
+          Boolean(updateData.debtSettled)
+        );
+      } catch (err) {
+        console.error('Error syncing customer balance on edit:', err);
+      }
+    }
+
     return NextResponse.json(result);
   } catch (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
@@ -242,14 +320,31 @@ export async function DELETE(request, { params }) {
 
     const result = await collection.deleteOne({ _id: new ObjectId(id) });
 
-    if (result.deletedCount > 0 && sale.saleType === 'inventory' && sale.items) {
-      const inventoryCollection = await getCollection('inventory');
-      for (const item of sale.items) {
-        if (item.inventoryId) {
-          await inventoryCollection.updateOne(
-            { _id: new ObjectId(item.inventoryId) },
-            { $inc: { stock: item.quantity } }
+    if (result.deletedCount > 0) {
+      if (sale.saleType === 'inventory' && sale.items) {
+        const inventoryCollection = await getCollection('inventory');
+        for (const item of sale.items) {
+          if (item.inventoryId) {
+            await inventoryCollection.updateOne(
+              { _id: new ObjectId(item.inventoryId) },
+              { $inc: { stock: item.quantity } }
+            );
+          }
+        }
+      }
+
+      if (Array.isArray(sale.debtEntries) && sale.debtEntries.length > 0 && !sale.debtSettled) {
+        try {
+          const customersCollection = await getCollection('customers');
+          await applyCustomerBalanceDeltas(
+            customersCollection,
+            sale.debtEntries,
+            Boolean(sale.debtSettled),
+            [],
+            false
           );
+        } catch (err) {
+          console.error('Error syncing customer balance on delete:', err);
         }
       }
     }

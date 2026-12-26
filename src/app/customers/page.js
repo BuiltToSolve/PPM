@@ -5,18 +5,20 @@ import Modal from '@/components/Modal';
 import Toast from '@/components/Toast';
 import { apiFetch } from '@/lib/apiClient';
 import { downloadCSV } from '@/lib/exportCsv';
-import { UserCheck, Plus, Search, DollarSign, Trash2, History } from 'lucide-react';
+import { UserCheck, Plus, Search, DollarSign, Trash2, History, Pencil, GitMerge, Archive } from 'lucide-react';
 
 export default function CustomersPage() {
   const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
+  const [showEditModal, setShowEditModal] = useState(false);
   const [showPayModal, setShowPayModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [showDebtsModal, setShowDebtsModal] = useState(false);
   const [showPaymentsModal, setShowPaymentsModal] = useState(false);
   const [selectedCustomer, setSelectedCustomer] = useState(null);
+  const [editingCustomer, setEditingCustomer] = useState(null);
   const [customerToDelete, setCustomerToDelete] = useState(null);
   const [debtCustomer, setDebtCustomer] = useState(null);
   const [pendingDebts, setPendingDebts] = useState([]);
@@ -28,16 +30,45 @@ export default function CustomersPage() {
   const [toast, setToast] = useState('');
   const [userRole, setUserRole] = useState('admin');
 
-  // Add Form State
+  // Add / Edit Form State
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [vehicleNumber, setVehicleNumber] = useState('');
-  const [creditLimit, setCreditLimit] = useState('50000');
+  const [editName, setEditName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editVehicleNumber, setEditVehicleNumber] = useState('');
 
   // Payment Form State
   const [paymentAmount, setPaymentAmount] = useState('');
   const [paymentMode, setPaymentMode] = useState('Cash');
   const [paymentNotes, setPaymentNotes] = useState('');
+  const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const [chequeNumber, setChequeNumber] = useState('');
+  const [bankName, setBankName] = useState('');
+  const [chequeDate, setChequeDate] = useState(todayStr);
+  const [showPendingOnly, setShowPendingOnly] = useState(false);
+
+  // Cheque Clear / Bounce State (Admin only)
+  const [clearingPaymentId, setClearingPaymentId] = useState(null);
+  const [clearedDateInput, setClearedDateInput] = useState(todayStr);
+  const [bouncingPaymentId, setBouncingPaymentId] = useState(null);
+  const [bounceReasonInput, setBounceReasonInput] = useState('');
+  const [deletingPaymentId, setDeletingPaymentId] = useState(null);
+  const [processingCheque, setProcessingCheque] = useState(false);
+
+  // Merge Customers Modal State (Admin only)
+  const [showMergeModal, setShowMergeModal] = useState(false);
+  const [mergeSearch, setMergeSearch] = useState('');
+  const [mergeSelectedIds, setMergeSelectedIds] = useState([]);
+  const [mergeTargetName, setMergeTargetName] = useState('');
+  const [mergePhone, setMergePhone] = useState('');
+  const [mergeVehicle, setMergeVehicle] = useState('');
+  const [merging, setMerging] = useState(false);
+
+  // Deactivated Customers Modal State
+  const [showInactiveModal, setShowInactiveModal] = useState(false);
+  const [inactiveCustomers, setInactiveCustomers] = useState([]);
+  const [loadingInactive, setLoadingInactive] = useState(false);
 
   const fetchCustomers = useCallback(async () => {
     try {
@@ -78,8 +109,15 @@ export default function CustomersPage() {
     setName('');
     setPhone('');
     setVehicleNumber('');
-    setCreditLimit('50000');
     setShowAddModal(true);
+  }
+
+  function openEdit(cust) {
+    setEditingCustomer(cust);
+    setEditName(cust.name || '');
+    setEditPhone(cust.phone || '');
+    setEditVehicleNumber(cust.vehicleNumber || '');
+    setShowEditModal(true);
   }
 
   function openPayment(cust) {
@@ -87,6 +125,9 @@ export default function CustomersPage() {
     setPaymentAmount('');
     setPaymentMode('Cash');
     setPaymentNotes('');
+    setChequeNumber('');
+    setBankName('');
+    setChequeDate(todayStr);
     setShowPayModal(true);
   }
 
@@ -154,7 +195,6 @@ export default function CustomersPage() {
           name: name.trim(),
           phone: phone.trim(),
           vehicleNumber: vehicleNumber.trim(),
-          creditLimit: parseFloat(creditLimit) || 0,
         }),
       });
 
@@ -166,6 +206,32 @@ export default function CustomersPage() {
     }
   }
 
+  async function handleEditCustomer(e) {
+    e.preventDefault();
+    if (!editingCustomer || !editName.trim()) {
+      setToast('Customer name is required');
+      return;
+    }
+
+    try {
+      await apiFetch(`/api/customers/${editingCustomer._id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          name: editName.trim(),
+          phone: editPhone.trim(),
+          vehicleNumber: editVehicleNumber.trim(),
+        }),
+      });
+
+      setToast('Customer updated successfully');
+      setShowEditModal(false);
+      setEditingCustomer(null);
+      fetchCustomers();
+    } catch (err) {
+      setToast(err.message || 'Error updating customer');
+    }
+  }
+
   async function handleRecordPayment(e) {
     e.preventDefault();
     if (!paymentAmount || parseFloat(paymentAmount) <= 0) {
@@ -174,16 +240,23 @@ export default function CustomersPage() {
     }
 
     try {
-      await apiFetch(`/api/customers/${selectedCustomer._id}`, {
+      const res = await apiFetch(`/api/customers/${selectedCustomer._id}`, {
         method: 'PUT',
         body: JSON.stringify({
           paymentAmount: parseFloat(paymentAmount),
           paymentMode,
           notes: paymentNotes,
+          ...(paymentMode === 'Cheque'
+            ? { chequeNumber, bankName, chequeDate }
+            : {}),
         }),
       });
 
-      setToast(`Payment of ₹${paymentAmount} recorded for ${selectedCustomer.name}`);
+      if (res?.pendingChequeRecorded) {
+        setToast(`Pending cheque of ₹${paymentAmount} recorded for ${selectedCustomer.name}`);
+      } else {
+        setToast(`Payment of ₹${paymentAmount} recorded for ${selectedCustomer.name}`);
+      }
       setShowPayModal(false);
       fetchCustomers();
     } catch (err) {
@@ -191,9 +264,138 @@ export default function CustomersPage() {
     }
   }
 
+  async function handleChequeAction(paymentId, action) {
+    if (!paymentsCustomer) return;
+    setProcessingCheque(true);
+    try {
+      const res = await apiFetch(`/api/customers/${paymentsCustomer._id}/payments/${paymentId}`, {
+        method: 'PATCH',
+        body: JSON.stringify(
+          action === 'clear'
+            ? { action: 'clear', clearedDate: clearedDateInput }
+            : { action: 'bounce', bounceReason: bounceReasonInput }
+        ),
+      });
+
+      setToast(action === 'clear' ? 'Cheque marked as cleared and balance updated' : 'Cheque marked as bounced');
+      setClearingPaymentId(null);
+      setBouncingPaymentId(null);
+      setBounceReasonInput('');
+
+      // Refresh customer list and modal data
+      const [updatedCustomers, updatedPayments] = await Promise.all([
+        apiFetch('/api/customers'),
+        apiFetch(`/api/customers/${paymentsCustomer._id}/payments`),
+      ]);
+      setCustomers(updatedCustomers);
+      setPaymentsList(Array.isArray(updatedPayments) ? updatedPayments : []);
+      if (res?.customer) {
+        setPaymentsCustomer((prev) => (prev ? { ...prev, ...res.customer } : prev));
+      }
+    } catch (err) {
+      setToast(err.message || 'Error updating cheque status');
+    } finally {
+      setProcessingCheque(false);
+    }
+  }
+
+  async function handleDeletePayment(paymentId) {
+    if (!paymentsCustomer) return;
+    setProcessingCheque(true);
+    try {
+      const res = await apiFetch(`/api/customers/${paymentsCustomer._id}/payments/${paymentId}`, {
+        method: 'DELETE',
+      });
+      setToast(
+        res?.balanceReversed
+          ? 'Payment deleted and customer balance updated'
+          : 'Payment entry deleted (balance unchanged)'
+      );
+      setDeletingPaymentId(null);
+
+      const [updatedCustomers, updatedPayments] = await Promise.all([
+        apiFetch('/api/customers'),
+        apiFetch(`/api/customers/${paymentsCustomer._id}/payments`),
+      ]);
+      setCustomers(updatedCustomers);
+      setPaymentsList(Array.isArray(updatedPayments) ? updatedPayments : []);
+      if (res?.customer) {
+        setPaymentsCustomer((prev) => (prev ? { ...prev, ...res.customer } : prev));
+      }
+    } catch (err) {
+      setToast(err.message || 'Error deleting payment');
+    } finally {
+      setProcessingCheque(false);
+    }
+  }
+
+  function openMergeModal() {
+    setMergeSearch('');
+    setMergeSelectedIds([]);
+    setMergeTargetName('');
+    setMergePhone('');
+    setMergeVehicle('');
+    setShowMergeModal(true);
+  }
+
+  function toggleMergeId(id) {
+    setMergeSelectedIds((prev) => (
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    ));
+  }
+
+  async function handleMergeCustomers(e) {
+    e.preventDefault();
+    if (mergeSelectedIds.length < 2) {
+      setToast('Select at least 2 customers to merge');
+      return;
+    }
+    if (!mergeTargetName.trim()) {
+      setToast('Enter a target customer name');
+      return;
+    }
+    setMerging(true);
+    try {
+      const res = await apiFetch('/api/customers/merge', {
+        method: 'POST',
+        body: JSON.stringify({
+          sourceCustomerIds: mergeSelectedIds,
+          targetName: mergeTargetName.trim(),
+          phone: mergePhone.trim(),
+          vehicleNumber: mergeVehicle.trim(),
+        }),
+      });
+      setToast(`Merged ${mergeSelectedIds.length} customers into "${res.customer?.name || mergeTargetName.trim()}"`);
+      setShowMergeModal(false);
+      fetchCustomers();
+    } catch (err) {
+      setToast(err.message || 'Error merging customers');
+    } finally {
+      setMerging(false);
+    }
+  }
+
+  async function openInactiveCustomers() {
+    setInactiveCustomers([]);
+    setLoadingInactive(true);
+    setShowInactiveModal(true);
+    try {
+      const data = await apiFetch('/api/customers?status=inactive');
+      setInactiveCustomers(Array.isArray(data) ? data : []);
+    } catch (err) {
+      setToast(err.message || 'Error loading deactivated customers');
+    } finally {
+      setLoadingInactive(false);
+    }
+  }
+
   function promptDeleteCustomer(cust) {
-    if ((cust.currentBalance || 0) > 0) {
-      setToast(`Cannot delete "${cust.name}": Balance due is ₹${cust.currentBalance.toLocaleString('en-IN')}. All dues must be cleared to ₹0 first.`);
+    if ((cust.currentBalance || 0) !== 0) {
+      setToast(`Cannot delete "${cust.name}": Account balance must be cleared to ₹0 first.`);
+      return;
+    }
+    if ((cust.pendingChequeCount || 0) > 0) {
+      setToast(`Cannot delete "${cust.name}": ${cust.pendingChequeCount} pending cheque(s) must be cleared or bounced first.`);
       return;
     }
     setCustomerToDelete(cust);
@@ -219,6 +421,7 @@ export default function CustomersPage() {
   }
 
   const filteredCustomers = customers.filter((c) => {
+    if (showPendingOnly && !(c.pendingChequeCount > 0)) return false;
     const q = search.toLowerCase();
     return (
       c.name.toLowerCase().includes(q) ||
@@ -228,6 +431,8 @@ export default function CustomersPage() {
   });
 
   const totalOutstanding = customers.reduce((sum, c) => sum + (c.currentBalance || 0), 0);
+  const totalPendingChequeAmount = customers.reduce((sum, c) => sum + (c.pendingChequeAmount || 0), 0);
+  const totalPendingChequeCount = customers.reduce((sum, c) => sum + (c.pendingChequeCount || 0), 0);
 
   const exportToCSV = () => {
     if (!filteredCustomers || filteredCustomers.length === 0) {
@@ -238,9 +443,8 @@ export default function CustomersPage() {
       CustomerName: c.name,
       Phone: c.phone || '',
       VehicleNumber: c.vehicleNumber || '',
-      CreditLimit: c.creditLimit || 0,
       CurrentBalance: c.currentBalance || 0,
-      Status: (c.currentBalance || 0) > 0 ? 'Balance Due' : 'Cleared',
+      Status: (c.currentBalance || 0) > 0 ? 'Balance Due' : (c.currentBalance || 0) < 0 ? 'Advance Credit' : 'Cleared',
     }));
     const ok = downloadCSV(`customer-khata-${new Date().toLocaleDateString('en-CA')}.csv`, rows);
     if (ok) {
@@ -262,7 +466,15 @@ export default function CustomersPage() {
     <div className="page">
       <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <h1 className="page-title">Customer Khata</h1>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button className="btn btn-sm btn-outline" onClick={openInactiveCustomers}>
+            <Archive size={14} /> Deactivated
+          </button>
+          {userRole === 'admin' && customers.length >= 2 && (
+            <button className="btn btn-sm btn-outline" onClick={openMergeModal}>
+              <GitMerge size={14} /> Merge
+            </button>
+          )}
           {filteredCustomers.length > 0 && (
             <button className="btn btn-sm btn-outline" onClick={exportToCSV}>
               Export CSV
@@ -283,7 +495,37 @@ export default function CustomersPage() {
           <div className="stat-label">Total Outstanding Customer Credit</div>
         </div>
 
-        <div className="form-group" style={{ marginBottom: 16, display: 'flex', alignItems: 'center' }}>
+        <div className="form-group" style={{ marginBottom: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {totalPendingChequeCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowPendingOnly((v) => !v)}
+              className="stat-card"
+              style={{
+                width: '100%',
+                textAlign: 'left',
+                cursor: 'pointer',
+                padding: '10px 14px',
+                borderColor: showPendingOnly ? 'var(--warning)' : 'rgba(245, 159, 0, 0.45)',
+                background: showPendingOnly ? 'rgba(245, 159, 0, 0.14)' : 'rgba(245, 159, 0, 0.06)',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
+            >
+              <div>
+                <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--warning)' }}>
+                  Pending Cheques ({totalPendingChequeCount})
+                </div>
+                <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                  {showPendingOnly ? 'Showing pending only · Click to show all' : 'Click to filter customers with pending cheques'}
+                </div>
+              </div>
+              <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--warning)' }}>
+                ₹{totalPendingChequeAmount.toLocaleString('en-IN')}
+              </div>
+            </button>
+          )}
           <div style={{ position: 'relative', width: '100%' }}>
             <input
               className="form-input"
@@ -334,9 +576,6 @@ export default function CustomersPage() {
                   {cust.phone && `📞 ${cust.phone}`}
                   {cust.vehicleNumber && ` | 🚗 ${cust.vehicleNumber}`}
                 </div>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-                  Credit Limit: ₹{(cust.creditLimit || 0).toLocaleString('en-IN')}
-                </div>
               </div>
               <div style={{ textAlign: 'right' }}>
                 <div
@@ -346,11 +585,38 @@ export default function CustomersPage() {
                     color: (cust.currentBalance || 0) > 0 ? 'var(--danger)' : 'var(--success)',
                   }}
                 >
-                  ₹{(cust.currentBalance || 0).toLocaleString('en-IN')}
+                  ₹{Math.abs(cust.currentBalance || 0).toLocaleString('en-IN')}
                 </div>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 6 }}>
-                  {(cust.currentBalance || 0) > 0 ? 'Balance Due' : 'Cleared'}
+                <div style={{ fontSize: 11, color: (cust.currentBalance || 0) < 0 ? 'var(--success)' : 'var(--text-muted)', marginBottom: 6, fontWeight: (cust.currentBalance || 0) < 0 ? 600 : 400 }}>
+                  {(cust.currentBalance || 0) > 0
+                    ? 'Balance Due'
+                    : (cust.currentBalance || 0) < 0
+                    ? 'Advance Credit'
+                    : 'Cleared'}
                 </div>
+                {(cust.pendingChequeCount || 0) > 0 && (() => {
+                  const eff = Math.round(((cust.currentBalance || 0) - (cust.pendingChequeAmount || 0)) * 100) / 100;
+                  return (
+                    <div
+                      style={{
+                        fontSize: 11,
+                        marginBottom: 6,
+                        padding: '3px 8px',
+                        borderRadius: 6,
+                        background: 'rgba(245, 159, 0, 0.1)',
+                        border: '1px solid rgba(245, 159, 0, 0.35)',
+                        color: 'var(--warning)',
+                        display: 'inline-block',
+                        fontWeight: 600,
+                      }}
+                    >
+                      Pending Cheque: ₹{(cust.pendingChequeAmount || 0).toLocaleString('en-IN')} ({cust.pendingChequeCount})
+                      <div style={{ fontWeight: 400, color: 'var(--text-secondary)' }}>
+                        If cleared: ₹{Math.abs(eff).toLocaleString('en-IN')} {eff > 0 ? 'due' : eff < 0 ? 'advance' : 'settled'}
+                      </div>
+                    </div>
+                  );
+                })()}
                 <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap' }}>
                   <button
                     className="btn btn-sm btn-outline"
@@ -377,13 +643,34 @@ export default function CustomersPage() {
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        color: (cust.currentBalance || 0) > 0 ? 'var(--text-muted)' : 'var(--danger)',
-                        borderColor: (cust.currentBalance || 0) > 0 ? 'var(--border)' : 'rgba(250, 82, 82, 0.4)',
-                        background: 'transparent',
-                        cursor: (cust.currentBalance || 0) > 0 ? 'not-allowed' : 'pointer',
-                        opacity: (cust.currentBalance || 0) > 0 ? 0.45 : 1,
                       }}
-                      title={(cust.currentBalance || 0) > 0 ? `Cannot delete: Balance of ₹${cust.currentBalance.toLocaleString('en-IN')} pending` : `Delete ${cust.name}`}
+                      title={`Edit ${cust.name}`}
+                      onClick={() => openEdit(cust)}
+                    >
+                      <Pencil size={14} />
+                    </button>
+                  )}
+                  {userRole === 'admin' && (
+                    <button
+                      className="btn btn-sm btn-outline"
+                      style={{
+                        padding: '5px 8px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: (cust.currentBalance || 0) !== 0 || (cust.pendingChequeCount || 0) > 0 ? 'var(--text-muted)' : 'var(--danger)',
+                        borderColor: (cust.currentBalance || 0) !== 0 || (cust.pendingChequeCount || 0) > 0 ? 'var(--border)' : 'rgba(250, 82, 82, 0.4)',
+                        background: 'transparent',
+                        cursor: (cust.currentBalance || 0) !== 0 || (cust.pendingChequeCount || 0) > 0 ? 'not-allowed' : 'pointer',
+                        opacity: (cust.currentBalance || 0) !== 0 || (cust.pendingChequeCount || 0) > 0 ? 0.45 : 1,
+                      }}
+                      title={
+                        (cust.currentBalance || 0) !== 0
+                          ? `Cannot delete: Balance of ₹${Math.abs(cust.currentBalance).toLocaleString('en-IN')} must be cleared to ₹0`
+                          : (cust.pendingChequeCount || 0) > 0
+                          ? `Cannot delete: ${cust.pendingChequeCount} pending cheque(s) must be processed first`
+                          : `Delete ${cust.name}`
+                      }
                       onClick={() => promptDeleteCustomer(cust)}
                     >
                       <Trash2 size={14} />
@@ -430,29 +717,63 @@ export default function CustomersPage() {
               />
             </div>
           </div>
-          <div className="form-group">
-            <label className="form-label">Credit Limit (₹)</label>
-            <input
-              className="form-input"
-              type="number"
-              value={creditLimit}
-              onChange={(e) => setCreditLimit(e.target.value)}
-              placeholder="50000"
-            />
-          </div>
           <button type="submit" className="btn btn-primary btn-block" style={{ marginTop: 16 }}>
             Save Customer
           </button>
         </form>
       </Modal>
 
+      {/* Edit Customer Modal (Admin) */}
+      <Modal isOpen={showEditModal} onClose={() => setShowEditModal(false)} title="Edit Customer">
+        <form onSubmit={handleEditCustomer}>
+          <div className="form-group">
+            <label className="form-label">Customer / Fleet Name *</label>
+            <input
+              className="form-input"
+              value={editName}
+              onChange={(e) => setEditName(e.target.value)}
+              placeholder="e.g. Sharma Transport"
+              required
+            />
+            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
+              Renaming will also update the display name on linked debt and payment records.
+            </div>
+          </div>
+          <div className="form-row">
+            <div className="form-group">
+              <label className="form-label">Phone</label>
+              <input
+                className="form-input"
+                value={editPhone}
+                onChange={(e) => setEditPhone(e.target.value)}
+                placeholder="+91..."
+              />
+            </div>
+            <div className="form-group">
+              <label className="form-label">Vehicle No.</label>
+              <input
+                className="form-input"
+                value={editVehicleNumber}
+                onChange={(e) => setEditVehicleNumber(e.target.value)}
+                placeholder="RJ14-GB-1234"
+              />
+            </div>
+          </div>
+          <button type="submit" className="btn btn-primary btn-block" style={{ marginTop: 16 }}>
+            Update Customer
+          </button>
+        </form>
+      </Modal>
+
       {/* Receive Payment Modal */}
-      <Modal isOpen={showPayModal} onClose={() => setShowPayModal(false)} title={`Receive Payment - ${selectedCustomer?.name}`}>
+      <Modal isOpen={showPayModal} onClose={() => setShowPayModal(false)} title={`Receive Payment / Advance - ${selectedCustomer?.name}`}>
         <form onSubmit={handleRecordPayment}>
           <div style={{ padding: 12, background: 'var(--bg-input)', borderRadius: 6, marginBottom: 14 }}>
-            <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Current Outstanding:</div>
-            <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--danger)' }}>
-              ₹{(selectedCustomer?.currentBalance || 0).toLocaleString('en-IN')}
+            <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+              {(selectedCustomer?.currentBalance || 0) < 0 ? 'Current Advance Credit:' : 'Current Outstanding:'}
+            </div>
+            <div style={{ fontSize: 20, fontWeight: 700, color: (selectedCustomer?.currentBalance || 0) > 0 ? 'var(--danger)' : 'var(--success)' }}>
+              ₹{Math.abs(selectedCustomer?.currentBalance || 0).toLocaleString('en-IN')}
             </div>
           </div>
 
@@ -479,6 +800,43 @@ export default function CustomersPage() {
             </select>
           </div>
 
+          {paymentMode === 'Cheque' && (
+            <div style={{ padding: 10, borderRadius: 8, background: 'rgba(245, 159, 0, 0.08)', border: '1px solid rgba(245, 159, 0, 0.35)', marginBottom: 12 }}>
+              <div className="form-row">
+                <div className="form-group" style={{ marginBottom: 8 }}>
+                  <label className="form-label">Cheque Number</label>
+                  <input
+                    className="form-input"
+                    value={chequeNumber}
+                    onChange={(e) => setChequeNumber(e.target.value)}
+                    placeholder="e.g. 000606"
+                  />
+                </div>
+                <div className="form-group" style={{ marginBottom: 8 }}>
+                  <label className="form-label">Cheque Date</label>
+                  <input
+                    className="form-input"
+                    type="date"
+                    value={chequeDate}
+                    onChange={(e) => setChequeDate(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div className="form-group" style={{ marginBottom: 6 }}>
+                <label className="form-label">Bank Name (Optional)</label>
+                <input
+                  className="form-input"
+                  value={bankName}
+                  onChange={(e) => setBankName(e.target.value)}
+                  placeholder="e.g. SBI / HDFC"
+                />
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                Balance will only reduce once an Admin marks this cheque as <strong>Cleared</strong>.
+              </div>
+            </div>
+          )}
+
           <div className="form-group">
             <label className="form-label">Notes / Reference No.</label>
             <input
@@ -489,8 +847,8 @@ export default function CustomersPage() {
             />
           </div>
 
-          <button type="submit" className="btn btn-success btn-block" style={{ marginTop: 16 }}>
-            Confirm & Reduce Balance
+          <button type="submit" className={`btn btn-block ${paymentMode === 'Cheque' ? 'btn-primary' : 'btn-success'}`} style={{ marginTop: 16 }}>
+            {paymentMode === 'Cheque' ? 'Record Pending Cheque' : 'Confirm & Reduce Balance'}
           </button>
         </form>
       </Modal>
@@ -516,11 +874,11 @@ export default function CustomersPage() {
             }}
           >
             <div>
-              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Total Received</div>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Total Cleared Received</div>
               <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--success)' }}>
-                ₹{paymentsList.reduce((sum, p) => sum + (Number(p.amount) || 0), 0).toLocaleString('en-IN')}
+                ₹{paymentsList.filter((p) => (p.status || 'cleared') === 'cleared').reduce((sum, p) => sum + (Number(p.amount) || 0), 0).toLocaleString('en-IN')}
                 <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-muted)', marginLeft: 6 }}>
-                  ({paymentsList.length} {paymentsList.length === 1 ? 'payment' : 'payments'})
+                  ({paymentsList.length} {paymentsList.length === 1 ? 'record' : 'records'})
                 </span>
               </div>
             </div>
@@ -542,50 +900,233 @@ export default function CustomersPage() {
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: '50vh', overflowY: 'auto', marginBottom: 16 }}>
-              {paymentsList.map((p) => (
+              {paymentsList.map((p) => {
+                const status = p.status || 'cleared';
+                const isPending = status === 'pending';
+                const isBounced = status === 'bounced';
+                const borderCol = isPending ? 'rgba(245, 159, 0, 0.35)' : isBounced ? 'rgba(250, 82, 82, 0.35)' : 'rgba(64, 192, 87, 0.25)';
+                const bgCol = isPending ? 'rgba(245, 159, 0, 0.06)' : isBounced ? 'rgba(250, 82, 82, 0.05)' : 'rgba(64, 192, 87, 0.05)';
+                const amtCol = isPending ? 'var(--warning)' : isBounced ? 'var(--danger)' : 'var(--success)';
+
+                return (
                 <div
                   key={p._id}
                   style={{
                     padding: '10px 12px',
                     borderRadius: 8,
-                    border: '1px solid rgba(64, 192, 87, 0.25)',
-                    background: 'rgba(64, 192, 87, 0.05)',
+                    border: `1px solid ${borderCol}`,
+                    background: bgCol,
                     display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'flex-start',
-                    gap: 10,
+                    flexDirection: 'column',
+                    gap: 8,
                   }}
                 >
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 600, fontSize: 13, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                      <span>
-                        {p.createdAt
-                          ? new Date(p.createdAt).toLocaleString('en-IN', {
-                              day: '2-digit',
-                              month: 'short',
-                              year: 'numeric',
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })
-                          : p.date || '—'}
-                      </span>
-                      <span className="badge badge-active" style={{ fontSize: 10, padding: '1px 6px' }}>
-                        {p.paymentMode || 'Cash'}
-                      </span>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 600, fontSize: 13, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <span>
+                          {p.createdAt
+                            ? new Date(p.createdAt).toLocaleString('en-IN', {
+                                day: '2-digit',
+                                month: 'short',
+                                year: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })
+                            : p.date || '—'}
+                        </span>
+                        <span className="badge badge-active" style={{ fontSize: 10, padding: '1px 6px' }}>
+                          {p.paymentMode || 'Cash'}
+                        </span>
+                        <span
+                          style={{
+                            fontSize: 10,
+                            fontWeight: 700,
+                            padding: '1px 6px',
+                            borderRadius: 999,
+                            textTransform: 'uppercase',
+                            color: amtCol,
+                            border: `1px solid ${borderCol}`,
+                            background: 'white',
+                          }}
+                        >
+                          {status}
+                        </span>
+                      </div>
+                      {p.paymentMode === 'Cheque' && (
+                        <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 3 }}>
+                          {p.chequeNumber ? `Cheque #${p.chequeNumber}` : 'Cheque'}
+                          {p.bankName ? ` · ${p.bankName}` : ''}
+                          {p.chequeDate ? ` · Date: ${p.chequeDate}` : ''}
+                          {p.clearedDate ? ` · Cleared: ${p.clearedDate}` : ''}
+                        </div>
+                      )}
+                      <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2, wordBreak: 'break-word' }}>
+                        {p.notes || 'Khata payment'}
+                        {p.recordedBy ? ` · By: ${p.recordedBy}` : ''}
+                      </div>
+                      {isBounced && p.bounceReason && (
+                        <div style={{ fontSize: 11, color: 'var(--danger)', marginTop: 2 }}>
+                          Bounce reason: {p.bounceReason}
+                        </div>
+                      )}
+                      {status === 'cleared' && p.previousBalance !== null && p.previousBalance !== undefined && (
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+                          Balance: ₹{(Number(p.previousBalance) || 0).toLocaleString('en-IN')} → ₹{(Number(p.newBalance) || 0).toLocaleString('en-IN')}
+                        </div>
+                      )}
                     </div>
-                    <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 3, wordBreak: 'break-word' }}>
-                      {p.notes || 'Khata payment'}
-                      {p.recordedBy ? ` · By: ${p.recordedBy}` : ''}
-                    </div>
-                    <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-                      Balance: ₹{(Number(p.previousBalance) || 0).toLocaleString('en-IN')} → ₹{(Number(p.newBalance) || 0).toLocaleString('en-IN')}
+                    <div style={{ fontWeight: 700, fontSize: 15, color: amtCol, flexShrink: 0, textDecoration: isBounced ? 'line-through' : 'none' }}>
+                      {isBounced ? '' : '+'}₹{(Number(p.amount) || 0).toLocaleString('en-IN')}
                     </div>
                   </div>
-                  <div style={{ fontWeight: 700, fontSize: 15, color: 'var(--success)', flexShrink: 0 }}>
-                    +₹{(Number(p.amount) || 0).toLocaleString('en-IN')}
-                  </div>
+
+                  {(isPending || userRole === 'admin') && (
+                    <div style={{ borderTop: '1px dashed rgba(0,0,0,0.1)', paddingTop: 8 }}>
+                      {deletingPaymentId === p._id && userRole === 'admin' ? (() => {
+                        const curBal = Number(paymentsCustomer?.currentBalance) || 0;
+                        const nextBal = status === 'cleared'
+                          ? Math.round((curBal + (Number(p.amount) || 0)) * 100) / 100
+                          : curBal;
+                        return (
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
+                            <span style={{ fontSize: 11, color: 'var(--danger)', fontWeight: 600 }}>
+                              {status === 'cleared'
+                                ? `Delete? Balance: ₹${curBal.toLocaleString('en-IN')} → ₹${nextBal.toLocaleString('en-IN')}`
+                                : `Delete this ${status} entry? (Balance unchanged)`}
+                            </span>
+                            <div style={{ display: 'flex', gap: 6 }}>
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                style={{ fontSize: 11, padding: '3px 10px', background: 'var(--danger)', color: 'white' }}
+                                disabled={processingCheque}
+                                onClick={() => handleDeletePayment(p._id)}
+                              >
+                                Confirm Delete
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline"
+                                style={{ fontSize: 11, padding: '3px 8px' }}
+                                onClick={() => setDeletingPaymentId(null)}
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })() : clearingPaymentId === p._id && userRole === 'admin' ? (
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                          <input
+                            type="date"
+                            className="form-input"
+                            style={{ width: 'auto', padding: '4px 8px', fontSize: 12 }}
+                            value={clearedDateInput}
+                            onChange={(e) => setClearedDateInput(e.target.value)}
+                          />
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-success"
+                            style={{ fontSize: 11, padding: '4px 10px' }}
+                            disabled={processingCheque}
+                            onClick={() => handleChequeAction(p._id, 'clear')}
+                          >
+                            Confirm Clear
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline"
+                            style={{ fontSize: 11, padding: '4px 8px' }}
+                            onClick={() => setClearingPaymentId(null)}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : bouncingPaymentId === p._id && userRole === 'admin' ? (
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                          <input
+                            type="text"
+                            className="form-input"
+                            style={{ flex: 1, minWidth: 140, padding: '4px 8px', fontSize: 12 }}
+                            placeholder="Bounce reason (optional)"
+                            value={bounceReasonInput}
+                            onChange={(e) => setBounceReasonInput(e.target.value)}
+                          />
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            style={{ fontSize: 11, padding: '4px 10px', background: 'var(--danger)', color: 'white' }}
+                            disabled={processingCheque}
+                            onClick={() => handleChequeAction(p._id, 'bounce')}
+                          >
+                            Confirm Bounce
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline"
+                            style={{ fontSize: 11, padding: '4px 8px' }}
+                            onClick={() => { setBouncingPaymentId(null); setBounceReasonInput(''); }}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', gap: 6, alignItems: 'center', justifyContent: 'space-between' }}>
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            {isPending && userRole === 'admin' && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-success"
+                                  style={{ fontSize: 11, padding: '3px 10px' }}
+                                  onClick={() => {
+                                    setClearingPaymentId(p._id);
+                                    setClearedDateInput(todayStr);
+                                    setBouncingPaymentId(null);
+                                    setDeletingPaymentId(null);
+                                  }}
+                                >
+                                  Mark Cleared
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-outline"
+                                  style={{ fontSize: 11, padding: '3px 10px', borderColor: 'var(--danger)', color: 'var(--danger)' }}
+                                  onClick={() => {
+                                    setBouncingPaymentId(p._id);
+                                    setBounceReasonInput('');
+                                    setClearingPaymentId(null);
+                                    setDeletingPaymentId(null);
+                                  }}
+                                >
+                                  Mark Bounced
+                                </button>
+                              </>
+                            )}
+                          </div>
+                          {userRole === 'admin' && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline"
+                              style={{ fontSize: 11, padding: '3px 8px', color: 'var(--danger)', borderColor: 'rgba(250, 82, 82, 0.35)' }}
+                              title="Delete payment entry"
+                              onClick={() => {
+                                setDeletingPaymentId(p._id);
+                                setClearingPaymentId(null);
+                                setBouncingPaymentId(null);
+                              }}
+                            >
+                              <Trash2 size={12} /> Delete
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
 
@@ -772,6 +1313,169 @@ export default function CustomersPage() {
             </button>
           </div>
         </div>
+      </Modal>
+
+      {/* Merge Customers Modal (Admin) */}
+      <Modal
+        isOpen={showMergeModal}
+        onClose={() => { if (!merging) setShowMergeModal(false); }}
+        title="Merge Multiple Customers"
+      >
+        <form onSubmit={handleMergeCustomers}>
+          <div className="form-group">
+            <input
+              className="form-input"
+              placeholder="Search customers to select..."
+              value={mergeSearch}
+              onChange={(e) => setMergeSearch(e.target.value)}
+            />
+          </div>
+
+          <div style={{ maxHeight: '30vh', overflowY: 'auto', border: '1px solid var(--border-light)', borderRadius: 8, padding: 6, marginBottom: 12 }}>
+            {customers
+              .filter((c) => c.name.toLowerCase().includes(mergeSearch.toLowerCase()))
+              .map((c) => {
+                const checked = mergeSelectedIds.includes(c._id);
+                return (
+                  <label
+                    key={c._id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      padding: '6px 8px',
+                      borderRadius: 6,
+                      cursor: 'pointer',
+                      background: checked ? 'rgba(34, 139, 230, 0.08)' : 'transparent',
+                      fontSize: 13,
+                    }}
+                  >
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <input type="checkbox" checked={checked} onChange={() => toggleMergeId(c._id)} />
+                      <strong>{c.name}</strong>
+                    </span>
+                    <span style={{ fontSize: 12, color: (c.currentBalance || 0) > 0 ? 'var(--danger)' : 'var(--success)' }}>
+                      ₹{(c.currentBalance || 0).toLocaleString('en-IN')}
+                      {(c.pendingChequeCount || 0) > 0 ? ` · ${c.pendingChequeCount} chq` : ''}
+                    </span>
+                  </label>
+                );
+              })}
+          </div>
+
+          {mergeSelectedIds.length > 0 && (() => {
+            const selected = customers.filter((c) => mergeSelectedIds.includes(c._id));
+            const sumBal = Math.round(selected.reduce((s, c) => s + (Number(c.currentBalance) || 0), 0) * 100) / 100;
+            const sumPending = Math.round(selected.reduce((s, c) => s + (Number(c.pendingChequeAmount) || 0), 0) * 100) / 100;
+            const countPending = selected.reduce((s, c) => s + (Number(c.pendingChequeCount) || 0), 0);
+            return (
+              <div style={{ padding: 10, borderRadius: 8, background: 'var(--bg-input)', fontSize: 12, marginBottom: 12 }}>
+                Selected <strong>{selected.length}</strong> customers · Combined Balance:{' '}
+                <strong style={{ color: sumBal > 0 ? 'var(--danger)' : 'var(--success)' }}>
+                  ₹{sumBal.toLocaleString('en-IN')}
+                </strong>
+                {countPending > 0 && (
+                  <span> · Pending Cheques: <strong>{countPending} (₹{sumPending.toLocaleString('en-IN')})</strong></span>
+                )}
+              </div>
+            );
+          })()}
+
+          <div className="form-group">
+            <label className="form-label">New Canonical Name *</label>
+            <input
+              className="form-input"
+              value={mergeTargetName}
+              onChange={(e) => setMergeTargetName(e.target.value)}
+              placeholder="e.g. MJF Bus 9097 CNG Manduadih"
+              required
+            />
+          </div>
+          <div className="form-row">
+            <div className="form-group">
+              <label className="form-label">Phone (Optional)</label>
+              <input
+                className="form-input"
+                value={mergePhone}
+                onChange={(e) => setMergePhone(e.target.value)}
+                placeholder="Keep existing if blank"
+              />
+            </div>
+            <div className="form-group">
+              <label className="form-label">Vehicle No. (Optional)</label>
+              <input
+                className="form-input"
+                value={mergeVehicle}
+                onChange={(e) => setMergeVehicle(e.target.value)}
+                placeholder="Keep existing if blank"
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            className="btn btn-primary btn-block"
+            style={{ marginTop: 8 }}
+            disabled={merging || mergeSelectedIds.length < 2 || !mergeTargetName.trim()}
+          >
+            {merging ? 'Merging...' : `Merge ${mergeSelectedIds.length} Customers`}
+          </button>
+        </form>
+      </Modal>
+
+      {/* Deactivated Customers Modal */}
+      <Modal
+        isOpen={showInactiveModal}
+        onClose={() => setShowInactiveModal(false)}
+        title={`Deactivated Customers (${inactiveCustomers.length})`}
+      >
+        {loadingInactive ? (
+          <div style={{ textAlign: 'center', padding: 24, color: 'var(--text-muted)' }}>Loading deactivated customers...</div>
+        ) : inactiveCustomers.length === 0 ? (
+          <div style={{ textAlign: 'center', padding: 20, color: 'var(--text-secondary)', fontSize: 13 }}>
+            No deactivated customers found.
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: '55vh', overflowY: 'auto' }}>
+            {inactiveCustomers.map((c) => (
+              <div
+                key={c._id}
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 8,
+                  border: '1px solid var(--border-light)',
+                  background: 'var(--bg-input)',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 10,
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 600, fontSize: 14 }}>{c.name}</div>
+                  {c.mergedIntoName ? (
+                    <div style={{ fontSize: 12, color: 'var(--accent)', marginTop: 2 }}>
+                      Merged into: <strong>{c.mergedIntoName}</strong>
+                    </div>
+                  ) : (
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+                      Deactivated
+                    </div>
+                  )}
+                </div>
+                <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                  <div style={{ fontWeight: 700, fontSize: 14, color: (c.currentBalance || 0) > 0 ? 'var(--danger)' : 'var(--success)' }}>
+                    ₹{Math.abs(c.currentBalance || 0).toLocaleString('en-IN')}
+                  </div>
+                  <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                    {(c.currentBalance || 0) > 0 ? 'Due' : (c.currentBalance || 0) < 0 ? 'Advance' : 'Cleared'}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </Modal>
 
       {toast && <Toast message={toast} onDone={() => setToast('')} />}

@@ -12,7 +12,7 @@ async function seedUser() {
   const client = new MongoClient(uri);
   try {
     await client.connect();
-    const db = client.db('ppm');
+    const db = client.db(process.env.MONGODB_DB_NAME || 'ppm');
     const collection = db.collection('users');
 
     const hashedPassword = await bcrypt.hash('RV@321', 12);

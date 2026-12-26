@@ -1151,6 +1151,24 @@ select.form-input {
     grid-column: 1 / -1;
   }
 
+  .daily-sales-stats {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 14px;
+  }
+
+  .daily-sales-stats > .stat-card {
+    flex: 1 1 200px;
+    min-width: 180px;
+    text-align: center;
+  }
+
+  .daily-sales-stats > .stat-card.full-width {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
   .desktop-grid-2 {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1211,6 +1229,8 @@ select.form-input {
 
   .date-nav {
     max-width: 420px;
+    margin-left: auto;
+    margin-right: auto;
   }
 
   .modal-overlay {

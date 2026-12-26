@@ -1,4 +1,4 @@
-import { test, describe } from 'node:test';
+import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { loginAs, apiGet, apiPost, apiPut } from '../helpers/testUtils.js';
 
@@ -6,6 +6,25 @@ describe('Screen 7: Fuel Rates Configuration (/fuel-rates)', () => {
   let adminCookie = '';
   let managerCookie = '';
   let petrolRateId = '';
+  let originalPetrol = null;
+  let originalCng = null;
+
+  after(async () => {
+    if (!adminCookie) return;
+    if (originalCng) {
+      await apiPost('/api/fuel-rates', {
+        fuelType: 'CNG',
+        rate: originalCng.rate,
+        ...(originalCng.purchaseRate !== undefined ? { purchaseRate: originalCng.purchaseRate } : {}),
+      }, adminCookie);
+    }
+    if (originalPetrol) {
+      await apiPut(`/api/fuel-rates/${originalPetrol._id}`, {
+        rate: originalPetrol.rate,
+        ...(originalPetrol.purchaseRate !== undefined ? { purchaseRate: originalPetrol.purchaseRate } : {}),
+      }, adminCookie);
+    }
+  });
 
   test('Authenticate as admin and manager', async () => {
     const admin = await loginAs('admin', 'RV@321');
@@ -22,9 +41,12 @@ describe('Screen 7: Fuel Rates Configuration (/fuel-rates)', () => {
     assert.ok(Array.isArray(res.data));
     assert.ok(res.data.length > 0);
     const petrol = res.data.find((f) => f.fuelType === 'Petrol');
+    const cng = res.data.find((f) => f.fuelType === 'CNG');
     assert.ok(petrol);
     assert.ok(typeof petrol.rate === 'number');
     petrolRateId = petrol._id;
+    originalPetrol = petrol;
+    if (cng) originalCng = cng;
   });
 
   test('POST /api/fuel-rates upserts fuel rate successfully (Admin only)', async () => {

@@ -3,6 +3,11 @@ import { getCollection, ensureIndexes } from '@/lib/db';
 import { ObjectId } from 'mongodb';
 import { dailySaleSchema } from '@/lib/validations';
 import { authenticateRequest } from '@/lib/serverAuth';
+import {
+  toObjectIdOrNull,
+  resolveDebtEntry,
+  applyCustomerBalanceDeltas,
+} from '@/lib/debtLinking';
 
 export async function GET(request) {
   try {
@@ -56,6 +61,20 @@ export async function POST(request) {
     } = body;
 
     const collection = await getCollection('dailySales');
+    const operatorsCollection = await getCollection('operators');
+    const customersCollection = await getCollection('customers');
+
+    const operatorObjectId = toObjectIdOrNull(operatorId);
+    if (!operatorObjectId) {
+      return NextResponse.json({ error: 'Invalid operator ID' }, { status: 400 });
+    }
+
+    const [operatorsList, customersList] = await Promise.all([
+      operatorsCollection.find({}).toArray(),
+      customersCollection.find({}).toArray(),
+    ]);
+    const matchedOperator = operatorsList.find((o) => String(o._id) === String(operatorObjectId));
+    const canonicalOperatorName = matchedOperator ? matchedOperator.name : operatorName;
 
     // 2. Prevent rapid double-clicks (Duplicate Submission Protection)
     if (saleType === 'fuel' && pumpNumber) {
@@ -63,7 +82,7 @@ export async function POST(request) {
       const duplicateRecent = await collection.findOne({
         date,
         pumpNumber: parseInt(pumpNumber),
-        operatorId,
+        operatorId: operatorObjectId,
         saleType: 'fuel',
         createdAt: { $gte: fifteenSecondsAgo },
       });
@@ -191,11 +210,12 @@ export async function POST(request) {
       const amt = parseFloat(entry.amount) || 0;
       if (amt > 0) {
         sumOfDebts += amt;
-        finalDebtEntries.push({
-          clientName: entry.clientName || 'Unknown',
-          amount: amt,
-          settled: false,
-        });
+        finalDebtEntries.push(
+          resolveDebtEntry(
+            { ...entry, amount: amt, settled: false },
+            { operators: operatorsList, customers: customersList }
+          )
+        );
       }
     });
 
@@ -205,7 +225,10 @@ export async function POST(request) {
 
     if (pendingDebt > 0) {
       finalDebtEntries.push({
-        clientName: operatorName,
+        entityType: 'operator',
+        operatorId: operatorObjectId,
+        customerId: null,
+        clientName: canonicalOperatorName,
         amount: pendingDebt,
         settled: false,
       });
@@ -218,8 +241,8 @@ export async function POST(request) {
     const sale = {
       saleType,
       date,
-      operatorId,
-      operatorName,
+      operatorId: operatorObjectId,
+      operatorName: canonicalOperatorName,
       totalAmount: roundedGrandTotal,
       expenses: finalExpenses,
       expensesTotal,
@@ -243,17 +266,15 @@ export async function POST(request) {
 
     const result = await collection.insertOne(sale);
 
-    // Sync debt entries with customer ledger if client exists in customer directory
+    // Sync debt entries with customer ledger by ObjectId
     try {
-      const customersCollection = await getCollection('customers');
-      for (const entry of finalDebtEntries) {
-        if (entry.amount > 0 && entry.clientName && entry.clientName !== operatorName) {
-          await customersCollection.updateOne(
-            { name: entry.clientName },
-            { $inc: { currentBalance: entry.amount }, $set: { updatedAt: new Date() } }
-          );
-        }
-      }
+      await applyCustomerBalanceDeltas(
+        customersCollection,
+        [],
+        false,
+        finalDebtEntries,
+        sale.debtSettled
+      );
     } catch (err) {
       console.error('Error syncing customer balance:', err);
     }
